@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    runs-on: home-one
     steps:
       - uses: actions/checkout@v4
         with:
