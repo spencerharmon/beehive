@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/spencerharmon/beehive/internal/plan"
 )
 
 func gitInit(t *testing.T, dir string) {
@@ -43,8 +46,8 @@ func TestInstallThenUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(created) != len(Files()) {
-		t.Fatalf("Install created %v, want all %d managed files", created, len(Files()))
+	if want := len(Files()) + len(Seeds(time.Time{})); len(created) != want {
+		t.Fatalf("Install created %v, want all %d managed + seed files", created, want)
 	}
 	for _, f := range Files() {
 		if _, err := os.Stat(filepath.Join(root, f.Name)); err != nil {
@@ -177,4 +180,65 @@ func prompts_Honeybee() string {
 		}
 	}
 	return ""
+}
+
+// TestSeedsAreSeedOnce: init seeds HIVE_TASKS.md with a parseable digest task due a
+// day later; update recreates it only when missing (due immediately), never
+// overwrites a live copy, and it stays out of the managed drift Scan.
+func TestSeedsAreSeedOnce(t *testing.T) {
+	root := t.TempDir()
+	gitInit(t, root)
+	ctx := context.Background()
+	if _, err := Install(root); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "HIVE_TASKS.md")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := plan.Parse(string(b))
+	if err != nil {
+		t.Fatalf("seed does not parse: %v\n%s", err, b)
+	}
+	d := p.Find("digest")
+	if d == nil || d.Recurrence != 24*time.Hour || d.Check() != "beehive digest verify" ||
+		!d.NotBefore.After(time.Now().Add(23*time.Hour)) {
+		t.Fatalf("seeded digest task: %+v", d)
+	}
+	scan, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := scan["HIVE_TASKS.md"]; ok {
+		t.Fatal("seed must not be in the managed drift scan")
+	}
+	// A live (runner-rewritten) copy survives update, even with clobber.
+	live := strings.Replace(string(b), "attempts=0", "attempts=0 cycles=0", 1) + "\n"
+	if err := os.WriteFile(path, []byte(live), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(ctx, root, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != live {
+		t.Fatal("update overwrote live HIVE_TASKS.md")
+	}
+	// Missing: update re-seeds it due immediately and commits it.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Update(ctx, root, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeded := false
+	for _, r := range res {
+		seeded = seeded || (r.Name == "HIVE_TASKS.md" && r.Action == "seeded")
+	}
+	b, _ = os.ReadFile(path)
+	p, err = plan.Parse(string(b))
+	if !seeded || err != nil || !p.Find("digest").NotBefore.IsZero() {
+		t.Fatalf("re-seed: seeded=%v err=%v\n%s", seeded, err, b)
+	}
 }

@@ -222,7 +222,11 @@ func run() error {
 	// model knobs (URL, model, temperature, max tokens) and turn cap below come
 	// from this per-submodule view, not the flat host-only Load() used for the
 	// pre-selection coordination TTL.
-	eff, err := config.Resolve(primaryRoot, sel0.Submodule.Name)
+	scope := sel0.Submodule.Name
+	if sel0.Submodule.IsHive() {
+		scope = "" // hive-level pass: global layers only, no per-submodule config
+	}
+	eff, err := config.Resolve(primaryRoot, scope)
 	if err != nil {
 		return err
 	}
@@ -526,6 +530,11 @@ func run() error {
 // isolated worktree), matching the submodule by name so all paths resolve under
 // the worktree.
 func rebindSelection(rp *repo.Repo, sel *selectt.Selection) (*selectt.Selection, error) {
+	if sel.Submodule.IsHive() {
+		s := *sel
+		s.Submodule = rp.Hive()
+		return &s, nil
+	}
 	subs, err := rp.Submodules()
 	if err != nil {
 		return nil, err
@@ -541,10 +550,11 @@ func rebindSelection(rp *repo.Repo, sel *selectt.Selection) (*selectt.Selection,
 }
 
 // claimable reports whether a selection carries a concrete task to claim
-// (Work/Review/Arbitrate); Bootstrap/Reconcile operate on PLAN.md itself.
+// (Work/Review/Arbitrate, and the hive digest task in HIVE_TASKS.md);
+// Bootstrap/Reconcile operate on PLAN.md itself.
 func claimable(k selectt.Kind) bool {
 	switch k {
-	case selectt.Work, selectt.Review, selectt.Arbitrate:
+	case selectt.Work, selectt.Review, selectt.Arbitrate, selectt.Digest:
 		return true
 	default:
 		return false
@@ -668,6 +678,8 @@ func firstPrompt(sel *selectt.Selection) string {
 		return prompts.Review
 	case selectt.Arbitrate:
 		return prompts.Arbitrate
+	case selectt.Digest:
+		return prompts.Digest
 	default:
 		return prompts.Select
 	}

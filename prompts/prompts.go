@@ -44,6 +44,11 @@ var Reconcile string
 //go:embed continue.md
 var Continue string
 
+// Digest is the first prompt of the hive-level DIGEST pass (docs/digest.md).
+//
+//go:embed digest.md
+var Digest string
+
 // skillsFS holds the default skill files. Each is a managed instruction file
 // installed under the repo's skills/ directory; AGENTS.md indexes them and an agent
 // reads the relevant one into context on demand. Defaults are refreshed by

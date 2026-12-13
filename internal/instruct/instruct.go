@@ -38,6 +38,33 @@ func Files() []File {
 	return files
 }
 
+// hiveTasksSeed is the default HIVE_TASKS.md: the daily digest task. Recurrence
+// and the Check follow the recurring-PLAN-task rules (docs/standing-task-recurrence.md);
+// the runner re-arms it after each digest pass (docs/digest.md).
+const hiveTasksSeed = `# Hive tasks
+
+Hive-level recurring tasks. Same format as a submodule PLAN.md; the runner claims,
+heartbeats and re-arms them. Edit an interval or remove a task here; never edit the
+session/heartbeat/cycle stamps.
+
+## digest [TODO] <!-- attempts=0 %srecurrence=24h -->
+Context: daily hive digest — summarize recent changes across submodules into DIGEST.md (docs/digest.md).
+Check: beehive digest verify
+`
+
+// Seeds returns the seed-once hive files: created by init and by instruction
+// update when missing, otherwise never compared or overwritten (their content is
+// live state — the runner rewrites HIVE_TASKS.md's stamps every cycle — so they
+// are deliberately outside the managed drift set Files() describes). firstDue is
+// when the seeded digest task first becomes selectable; zero means immediately.
+func Seeds(firstDue time.Time) []File {
+	nb := ""
+	if !firstDue.IsZero() {
+		nb = "not_before=" + firstDue.UTC().Truncate(time.Second).Format(time.RFC3339) + " "
+	}
+	return []File{{Name: "HIVE_TASKS.md", Default: fmt.Sprintf(hiveTasksSeed, nb)}} // repo.HiveTasksFile (repo imports this package)
+}
+
 // writeFile writes body to <root>/<name>, creating parent directories (skills/).
 func writeFile(root, name string, body []byte) error {
 	dst := filepath.Join(root, filepath.FromSlash(name))
@@ -181,6 +208,19 @@ func Update(ctx context.Context, root string, clobber bool, confirm Confirm) ([]
 			results = append(results, Result{Name: f.Name, Action: "backed-up", Backup: bak})
 		}
 	}
+	// An existing hive gets its first digest right away: it has history to summarize.
+	for _, f := range Seeds(time.Time{}) {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f.Name))); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err := writeFile(root, f.Name, []byte(f.Default)); err != nil {
+			return nil, err
+		}
+		commitPaths = append(commitPaths, f.Name)
+		results = append(results, Result{Name: f.Name, Action: "seeded"})
+	}
 	if len(commitPaths) > 0 {
 		if err := g.CommitAndPublishPrimary(ctx, remote, "beehive instruction update", commitPaths...); err != nil && err != git.ErrNothing {
 			return results, fmt.Errorf("commit+publish instruction update: %w", err)
@@ -194,7 +234,8 @@ func Update(ctx context.Context, root string, clobber bool, confirm Confirm) ([]
 // caller owns the initial commit. Returns the names it created.
 func Install(root string) ([]string, error) {
 	var created []string
-	for _, f := range Files() {
+	// A brand-new hive has no history yet: its first digest is due a day after init.
+	for _, f := range append(Files(), Seeds(time.Now().Add(24*time.Hour))...) {
 		dst := filepath.Join(root, filepath.FromSlash(f.Name))
 		if _, err := os.Stat(dst); err == nil {
 			continue

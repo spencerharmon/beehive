@@ -1,0 +1,23 @@
+{{template "header" .}}
+<h1>Digest</h1>
+{{if .Due}}<p class="muted">Next digest pass: {{.Due}}.</p>{{end}}
+{{if not .Exists}}
+<p>No digest yet. The DIGEST honeybee writes <code>DIGEST.md</code> on its first scheduled run.</p>
+{{else if .ParseError}}
+<p class="error" role="alert">DIGEST.md does not parse: {{.ParseError}}</p>
+<div class="markdown">{{.Raw}}</div>
+{{else}}
+<p class="muted">Covers hive history up to <code>{{.Base}}</code>{{if .Generated}}, written {{.Generated}}{{end}}. {{.Pending}} unacknowledged. Acknowledging means "I've seen this"; it resolves nothing.</p>
+<form method="post" action="/digest/ack">
+{{range .Sections}}<section class="digest-section">
+{{if .Title}}<h2>{{.Title}}</h2>{{end}}
+{{if .BodyHTML}}<div class="markdown">{{.BodyHTML}}</div>{{end}}
+{{if .Items}}<ul class="digest-items">
+{{range .Items}}<li{{if .Acked}} class="muted"{{end}}><label>{{if .Acked}}<input type="checkbox" checked disabled> {{else}}<input type="checkbox" name="id" value="{{.ID}}"> {{end}}<span class="markdown">{{.TextHTML}}</span></label>{{if .Refs}} <small class="muted">{{.Refs}}</small>{{end}}{{if .Acked}} <small class="muted">acknowledged {{.Ack}}</small>{{end}}</li>
+{{end}}</ul>{{end}}
+</section>
+{{end}}
+{{if .Pending}}<p><button class="btn" type="submit">Acknowledge selected</button></p>{{end}}
+</form>
+{{end}}
+{{template "footer"}}

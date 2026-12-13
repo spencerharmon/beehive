@@ -44,6 +44,7 @@ func main() {
 		auditCmd(),
 		instructionCmd(),
 		alertmanagerCmd(),
+		digestCmd(),
 	)
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "beehive:", err)

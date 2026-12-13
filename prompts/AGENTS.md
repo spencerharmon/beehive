@@ -204,6 +204,11 @@ Repo root (beehive-managed defaults unless noted):
   per install, NOT managed** — `beehive instruction update` never touches it.
   `BOOTSTRAP.md` walks you through creating it.
 - `INFRASTRUCTURE.md` — repo-wide infrastructure notes. Per-repo content.
+- `HIVE_TASKS.md` — hive-level recurring tasks (today: the daily `digest`), PLAN.md
+  format. Seeded once by init/instruction update; the runner owns its stamps.
+- `DIGEST.md` — the daily hive digest written by the DIGEST honeybee; the operator
+  acknowledges items in beehived's `/digest`. Read-only for every other pass. See
+  `docs/digest.md` in the beehive submodule.
 - `.gitmodules`, `SUBMODULE-LINKS.yaml` — submodule registry and cross-links.
 - `.submodule-worktrees/` — hive-root dir holding every submodule's per-task CODE worktrees
   (`.submodule-worktrees/<sm>/<branch>/`), kept out of `submodules/<sm>/` so a code worktree is never

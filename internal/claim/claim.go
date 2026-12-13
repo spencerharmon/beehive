@@ -82,7 +82,7 @@ func (c *Claimer) save(p *plan.Plan) error {
 // worktree (submodules/<sm>/worktrees/<branch>, itself a checkout) into the index
 // as an orphan gitlink.
 func (c *Claimer) planRel() string {
-	return filepath.Join("submodules", c.Sub.Name, repo.PlanFile)
+	return c.Sub.PlanRel()
 }
 
 // stampMsg keeps the commit message linkable for the frontend.

@@ -47,7 +47,11 @@ const (
 	Work      Kind = "work"      // a concrete TODO PLAN task (or a stale IN-PROGRESS task to GC)
 	Review    Kind = "review"    // a NEEDS-REVIEW task: judge an implementer's branch, do not reimplement
 	Arbitrate Kind = "arbitrate" // a NEEDS-ARBITRATION task: settle a reviewer/implementer dispute
+	Digest    Kind = "digest"    // the hive-level HIVE_TASKS.md digest task: rewrite DIGEST.md
 )
+
+// DigestTaskID is the HIVE_TASKS.md task id that drives the DIGEST pass.
+const DigestTaskID = "digest"
 
 // emptyTree is git's canonical empty-tree object sha. It is the reconcile diff
 // base when PLAN.md carries no prior ROI stamp: `git diff <emptyTree>..<head>`
@@ -126,6 +130,11 @@ func (s *Selector) Select(ctx context.Context) (*Selection, error) {
 		}
 		pool = append(pool, cs...)
 	}
+	hc, err := s.collectHive(now)
+	if err != nil {
+		return nil, err
+	}
+	pool = append(pool, hc...)
 	if len(pool) == 0 {
 		return nil, nil
 	}
@@ -200,6 +209,34 @@ func (s *Selector) collect(ctx context.Context, sm repo.Submodule, now time.Time
 			tw = 1
 		}
 		out = append(out, candidate{Selection{Kind: kind, Submodule: sm, Task: t}, w * tw})
+	}
+	return out, nil
+}
+
+// collectHive offers the hive-level tasks in HIVE_TASKS.md. It reuses the PLAN.md
+// parser and readiness rules unchanged (Candidates: an actively claimed task is
+// skipped, a TODO task waits for its not_before), so the digest's daily cadence
+// is the same recurrence mechanism a recurring PLAN task uses. Only the digest
+// task is a known hive kind today; any other hive task is ignored rather than
+// misrouted to a submodule pass. A missing file means no hive tasks.
+func (s *Selector) collectHive(now time.Time) ([]candidate, error) {
+	hive := s.Repo.Hive()
+	b, err := os.ReadFile(hive.PlanPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	pl, err := plan.Parse(string(b))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", repo.HiveTasksFile, err)
+	}
+	var out []candidate
+	for _, t := range pl.Candidates(now, s.TTL) {
+		if t.ID == DigestTaskID && t.Status == plan.StatusTODO {
+			out = append(out, candidate{Selection{Kind: Digest, Submodule: hive, Task: t}, 1})
+		}
 	}
 	return out, nil
 }
@@ -346,12 +383,14 @@ func (s *Selector) pick(pool []candidate) *Selection {
 	return &sel
 }
 
-// priorityOnly returns just the reconcile/bootstrap candidates from the pool (the
-// PLAN-freshness tier that outranks work when present).
+// priorityOnly returns just the reconcile/bootstrap/digest candidates from the
+// pool (the plan-freshness tier that outranks work when present). A due digest
+// is in this tier so its daily slot is taken promptly instead of being drawn
+// with weight 1 against the whole cluster's work pool.
 func priorityOnly(pool []candidate) []candidate {
 	var pri []candidate
 	for _, c := range pool {
-		if c.sel.Kind == Reconcile || c.sel.Kind == Bootstrap {
+		if c.sel.Kind == Reconcile || c.sel.Kind == Bootstrap || c.sel.Kind == Digest {
 			pri = append(pri, c)
 		}
 	}

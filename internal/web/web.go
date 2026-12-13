@@ -422,6 +422,8 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /submodule/{name}/env", b((*Server).envGet))
 	mux.HandleFunc("POST /submodule/{name}/env/deploy", b((*Server).envDeploy))
 	mux.HandleFunc("GET /human", b((*Server).human))
+	mux.HandleFunc("GET /digest", b((*Server).digestGet))
+	mux.HandleFunc("POST /digest/ack", b((*Server).digestAck))
 	mux.HandleFunc("GET /human.json", b((*Server).humanJSON))
 	// human.json/{sub}/{id} (rather than /human/{sub}/{id}.json): net/http's
 	// ServeMux wildcard segments must be the WHOLE segment ({id}, never

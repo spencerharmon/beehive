@@ -82,13 +82,19 @@ type Config struct {
 	// key-by-key across layers, so a submodule can override a single kind. Unset =
 	// no routing: every kind resolves to Model, byte-identical to the single-model
 	// path.
-	Models       map[string]string `yaml:"models"`
-	Temperature  float64           `yaml:"temperature"`   // sampling temperature for the agent model
-	MaxTokens    int               `yaml:"max_tokens"`    // max output tokens per turn (0 = backend default)
-	TTLMinutes   int               `yaml:"ttl_minutes"`   // GC heartbeat TTL
-	MaxTurns     int               `yaml:"max_turns"`     // per-honeybee turn cap
-	MergeRetries int               `yaml:"merge_retries"` // publish conflict-resolution attempts before deferring (default 8)
-	RejectLimit  int               `yaml:"reject_limit"`  // rejections before NEEDS-HUMAN
+	Models map[string]string `yaml:"models"`
+	// ModelRanking orders the configured models from strongest (most capable
+	// reasoning) to weakest. A kind that wants "the best configured model" — the
+	// digest pass today, reconcile grading later — resolves through
+	// HighestRankedModel. A more specific layer's non-empty list replaces the
+	// whole list (a ranking is one ordered decision, not mergeable per entry).
+	ModelRanking []string `yaml:"model_ranking"`
+	Temperature  float64  `yaml:"temperature"`   // sampling temperature for the agent model
+	MaxTokens    int      `yaml:"max_tokens"`    // max output tokens per turn (0 = backend default)
+	TTLMinutes   int      `yaml:"ttl_minutes"`   // GC heartbeat TTL
+	MaxTurns     int      `yaml:"max_turns"`     // per-honeybee turn cap
+	MergeRetries int      `yaml:"merge_retries"` // publish conflict-resolution attempts before deferring (default 8)
+	RejectLimit  int      `yaml:"reject_limit"`  // rejections before NEEDS-HUMAN
 
 	// Lean* are the per-pass context-quality levers (analysis A/B/C). Each is a
 	// *bool so "unset" (nil) is distinguishable from an explicit false and resolves
@@ -374,6 +380,9 @@ func merge(base, over Config) Config {
 		}
 		out.Models = merged
 	}
+	if len(over.ModelRanking) > 0 {
+		out.ModelRanking = append([]string(nil), over.ModelRanking...)
+	}
 	if over.Temperature != 0 {
 		out.Temperature = over.Temperature
 	}
@@ -440,9 +449,26 @@ func merge(base, over Config) Config {
 // configured" — callers treat that as inert (keep the client's own default), so
 // a host that sets neither models nor model is unaffected, and a single-model
 // host resolves every kind to the same Model it always used.
+//
+// The digest kind is the exception: with no explicit models.digest override it
+// runs on the highest-ranked model (HighestRankedModel), falling back to Model.
 func (c Config) ModelFor(kind string) string {
 	if m := c.Models[kind]; m != "" {
 		return m
+	}
+	if kind == "digest" {
+		return c.HighestRankedModel()
+	}
+	return c.Model
+}
+
+// HighestRankedModel returns the first non-empty entry of ModelRanking, or
+// Model when no ranking is configured.
+func (c Config) HighestRankedModel() string {
+	for _, m := range c.ModelRanking {
+		if m = strings.TrimSpace(m); m != "" {
+			return m
+		}
 	}
 	return c.Model
 }

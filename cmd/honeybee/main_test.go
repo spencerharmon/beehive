@@ -10,6 +10,8 @@ import (
 	"github.com/spencerharmon/beehive/internal/git"
 	"github.com/spencerharmon/beehive/internal/instruct"
 	"github.com/spencerharmon/beehive/internal/repo"
+	selectt "github.com/spencerharmon/beehive/internal/select"
+	"github.com/spencerharmon/beehive/prompts"
 )
 
 // gitInit makes dir a real git repo (branch main) with a committer identity, the
@@ -244,4 +246,29 @@ func TestInstructionDriftWarning(t *testing.T) {
 			t.Fatal("uninstalled root produced no warning, want one")
 		}
 	})
+}
+
+// A hive digest selection rebinds onto the worktree's hive scope, is claimable,
+// and opens with the digest prompt.
+func TestDigestSelectionWiring(t *testing.T) {
+	root := t.TempDir()
+	if err := repo.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := repo.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &repo.Repo{Root: "/elsewhere"}
+	sel := &selectt.Selection{Kind: selectt.Digest, Submodule: other.Hive()}
+	got, err := rebindSelection(rp, sel)
+	if err != nil || !got.Submodule.IsHive() || got.Submodule.Path != root {
+		t.Fatalf("rebind: %+v %v", got, err)
+	}
+	if !claimable(selectt.Digest) {
+		t.Fatal("digest must be claimable")
+	}
+	if firstPrompt(sel) != prompts.Digest || !strings.Contains(prompts.Digest, "beehive digest verify") {
+		t.Fatal("digest first prompt")
+	}
 }

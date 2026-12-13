@@ -960,6 +960,8 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 				"worktree). The runner's completion check looks for it exactly there; a doc elsewhere reads as 'not done'.\n"+
 				"Act autonomously: do not ask for confirmation; make the edits and commits the protocol requires.\n\n",
 			smName, res.Branch, taskID(sel), onComplete)
+	case selectt.Digest:
+		preamble = digestPreamble(r.Session, r.BaseMain)
 	default: // Bootstrap, Reconcile: beehive-layer only, no code worktree.
 		preamble = fmt.Sprintf(
 			"# Context\nYou are working from the beehive repo root (cwd). Submodule: %[1]s.\n"+
@@ -1070,7 +1072,9 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 	// wins) into the honeybee process env, so the pass's build/test subprocesses and
 	// the DoD Check can read them. Scoped to smName — the pass's OWN submodule only,
 	// never a sibling's. Inert when SecretsFor is unset (nil) or the scope is empty.
-	r.materializeSecrets(ctx, smName)
+	if sel.Kind != selectt.Digest {
+		r.materializeSecrets(ctx, smName)
+	}
 	// Thread the pass's worktree paths to the agent's `beehive git` /
 	// `beehive submodule git` invocations: export them into this process env AND
 	// write the per-pass repo.WorktreeEnvFile at the hive root (the reliable channel,
@@ -1097,7 +1101,7 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 	// the session worktree), pushed to the remote when distributed; beehived reads
 	// the branch. Fall back to the submodule's sessions dir on disk when there is
 	// no session worktree (tests).
-	sessionRel := filepath.Join("submodules", sel.Submodule.Name, "sessions", sid+".md")
+	sessionRel := filepath.Join(sel.Submodule.SessionsRel(), sid+".md")
 	sessionFile := filepath.Join(sel.Submodule.SessionsDir(), sid+".md")
 	if r.SessionRoot != "" {
 		sessionFile = filepath.Join(r.SessionRoot, sessionRel)
@@ -1265,6 +1269,9 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 	// means an unmerged/in-flight branch is left intact, so it is safe on DONE and
 	// cap alike. A reclaim warning is recorded only when no warning is already set.
 	reclaimBranch := func() {
+		if sel.Submodule.IsHive() {
+			return
+		}
 		if w := r.reclaimSourceBranch(ctx, sel.Submodule, res.Branch, absRoot); w != "" && res.Warning == "" {
 			res.Warning = w
 		}
@@ -1306,10 +1313,10 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 			cleanup()
 			return res, nil
 		}
-		// Unified per-turn heartbeat for every task-bearing kind (Work/Review/
-		// Arbitrate). It re-stamps our session, after first pulling main so we observe
-		// a competitor or a resolution. Three outcomes beyond "ok":
-		if hasTask(sel) {
+		// Unified per-turn heartbeat for every claimed kind (Work/Review/Arbitrate and
+		// the hive digest). It re-stamps our session, after first pulling main so we
+		// observe a competitor or a resolution. Three outcomes beyond "ok":
+		if claimed(sel) {
 			err := cl.Heartbeat(ctx, sel.Task.ID, sel.Task.Status, r.now())
 			switch {
 			case err == nil:
@@ -1550,6 +1557,14 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 			}
 			return res, fmt.Errorf("turn %d prompt: %w", res.Turns, perr)
 		}
+		// Digest: once the agent's DIGEST.md rewrite is committed and within its
+		// write set, the runner (never the agent) re-arms the HIVE_TASKS.md digest
+		// task for the next cycle, so the completion check below sees it.
+		if sel.Kind == selectt.Digest {
+			if rerr := r.rearmDigest(ctx, sel); rerr != nil {
+				r.logConcise("[honeybee] digest re-arm: %v\n", rerr)
+			}
+		}
 		done, err := r.complete(sel, res.Branch)
 		if err != nil {
 			if ferr := finish(""); ferr != nil {
@@ -1663,7 +1678,7 @@ func (r *Runner) Run(ctx context.Context, sel *selectt.Selection, system, first 
 		// publishing over — or getting silently superseded by — a live peer. Scoped
 		// to task-bearing kinds; Bootstrap/Reconcile hold no per-task claim and are
 		// already covered by mainAdvanced below.
-		if done && hasTask(sel) && r.racePeerOwnsTask(ctx, sel) {
+		if done && claimed(sel) && r.racePeerOwnsTask(ctx, sel) {
 			res.Lost = true
 			res.Warning = fmt.Sprintf(
 				"task %s reached completion locally but another session already claimed it first (claim-ttl-wallcap race); reselecting",
@@ -1986,7 +2001,7 @@ func (r *Runner) predicateWatch(turnCtx context.Context, cancel context.CancelFu
 // has fully exited, so no keepalive tick can still be in flight racing the
 // caller's own next read/write of the same files.
 func (r *Runner) heartbeatKeepalive(turnCtx context.Context, cl *claim.Claimer, sel *selectt.Selection) func() {
-	if !hasTask(sel) || r.TTL <= 0 {
+	if !claimed(sel) || r.TTL <= 0 {
 		return func() {}
 	}
 	interval := r.TTL / 3
@@ -2067,6 +2082,8 @@ func (r *Runner) completionChecklist(sel *selectt.Selection, branch string) ([]c
 			return nil, err
 		}
 		return []completionItem{{"task moved out of NEEDS-REVIEW (-> DONE | NEEDS-ARBITRATION)", ok}}, nil
+	case selectt.Digest:
+		return r.digestChecklist(context.Background(), sel)
 	case selectt.Arbitrate:
 		// Done once the arbiter moved the task out of NEEDS-ARBITRATION (-> DONE,
 		// -> TODO, or -> NEEDS-HUMAN).
@@ -2344,8 +2361,7 @@ func (r *Runner) racePeerOwnsTask(ctx context.Context, sel *selectt.Selection) b
 		}
 		ref = r.Remote + "/main"
 	}
-	planRel := "submodules/" + sel.Submodule.Name + "/" + repo.PlanFile
-	body, err := r.Git.Show(ctx, ref, planRel)
+	body, err := r.Git.Show(ctx, ref, sel.Submodule.PlanRel())
 	if err != nil {
 		return false // no published PLAN.md to compare against: nothing to detect
 	}
@@ -2566,6 +2582,15 @@ func hasTask(sel *selectt.Selection) bool {
 	default:
 		return false
 	}
+}
+
+// claimed reports whether the selection holds a claim the runner must heartbeat
+// and release: every task-bearing kind plus the hive digest, whose HIVE_TASKS.md
+// task is claimed like any PLAN task (one digest pass per hive at a time) but
+// carries none of the submodule-task machinery hasTask gates (task card, DoD
+// check, pointer pin, build env).
+func claimed(sel *selectt.Selection) bool {
+	return hasTask(sel) || sel.Kind == selectt.Digest
 }
 
 // syncWorktreeBase brings the submodule checkout to the tracked-branch tip

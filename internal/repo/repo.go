@@ -27,7 +27,16 @@ const (
 	SecretsFile   = "SECRETS.yaml.gpg"
 	LocalsFile    = "LOCALS.md"
 	BootstrapFile = "BOOTSTRAP.md"
+	// HiveTasksFile is the hive-root, plan-like list of hive-level (not
+	// per-submodule) recurring tasks, e.g. the daily digest (docs/digest.md).
+	HiveTasksFile = "HIVE_TASKS.md"
+	// DigestFile is the hive-root digest the DIGEST honeybee writes.
+	DigestFile = "DIGEST.md"
 )
+
+// HiveScope is the pseudo-submodule name a hive-level task is scoped to (logs,
+// session ids, layered config). It names no directory under submodules/.
+const HiveScope = "hive"
 
 // RootInstructionFile is one repo-ROOT instruction file the frontend surfaces a
 // uniform view/edit (or, when absent, create) link for. Managed marks the members
@@ -90,15 +99,49 @@ func Open(root string) (*Repo, error) {
 // Submodule is one tracked target repo with its beehive coordination files.
 type Submodule struct {
 	Name string
-	Path string // submodules/<name>
+	Path string // submodules/<name>; the hive root for the hive scope
+	// Plan overrides the plan file name (default PLAN.md). Set only on the hive
+	// scope (HIVE_TASKS.md); see Repo.Hive.
+	Plan string
+}
+
+// Hive returns the pseudo-submodule for hive-level tasks: rooted at the hive
+// root, planning in HIVE_TASKS.md, transcripts under <root>/sessions.
+func (r *Repo) Hive() Submodule {
+	return Submodule{Name: HiveScope, Path: r.Root, Plan: HiveTasksFile}
+}
+
+// IsHive reports whether s is the hive scope rather than a real submodule.
+func (s Submodule) IsHive() bool { return s.Plan != "" }
+
+// PlanRel is the hive-root-relative path of this scope's plan file.
+func (s Submodule) PlanRel() string {
+	if s.IsHive() {
+		return s.Plan
+	}
+	return filepath.Join("submodules", s.Name, PlanFile)
+}
+
+// SessionsRel is the hive-root-relative directory holding this scope's
+// session transcripts.
+func (s Submodule) SessionsRel() string {
+	if s.IsHive() {
+		return "sessions"
+	}
+	return filepath.Join("submodules", s.Name, "sessions")
 }
 
 // RepoDir is the tracked target checkout (worktree base).
 func (s Submodule) RepoDir() string { return filepath.Join(s.Path, "repo") }
 
 // PlanPath, ROIPath, WorktreesDir locate coordination files.
-func (s Submodule) PlanPath() string { return filepath.Join(s.Path, PlanFile) }
-func (s Submodule) ROIPath() string  { return filepath.Join(s.Path, ROIFile) }
+func (s Submodule) PlanPath() string {
+	if s.Plan != "" {
+		return filepath.Join(s.Path, s.Plan)
+	}
+	return filepath.Join(s.Path, PlanFile)
+}
+func (s Submodule) ROIPath() string { return filepath.Join(s.Path, ROIFile) }
 
 // ChecksPath locates the approved-check-framework registry (CHECKS.md), a
 // beehive-layer file alongside PLAN.md (see internal/checks).

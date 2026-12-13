@@ -84,6 +84,7 @@ const (
 	KindReview      = "review"
 	KindArbitration = "arbitrate"
 	KindReconcile   = "reconcile"
+	KindDigest      = "digest"
 )
 
 // Session is the extracted, reproducible metric record for one transcript file.

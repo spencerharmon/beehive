@@ -663,3 +663,30 @@ func TestResolveHarnessLayering(t *testing.T) {
 		}
 	})
 }
+
+// model_ranking: the digest kind resolves to the highest-ranked model unless an
+// explicit models.digest override is set; other kinds are unaffected; a higher
+// layer's list replaces the lower one whole.
+func TestModelRankingDigest(t *testing.T) {
+	c := Config{Model: "base", ModelRanking: []string{" ", "best", "good"}}
+	if got := c.ModelFor("digest"); got != "best" {
+		t.Fatalf("digest = %q, want best", got)
+	}
+	if got := c.ModelFor("work"); got != "base" {
+		t.Fatalf("work = %q, want base", got)
+	}
+	c.Models = map[string]string{"digest": "pinned"}
+	if got := c.ModelFor("digest"); got != "pinned" {
+		t.Fatalf("digest override = %q", got)
+	}
+	if got := (Config{Model: "base"}).ModelFor("digest"); got != "base" {
+		t.Fatalf("no ranking: digest = %q, want base", got)
+	}
+	m := merge(Config{ModelRanking: []string{"a", "b"}}, Config{ModelRanking: []string{"c"}})
+	if len(m.ModelRanking) != 1 || m.ModelRanking[0] != "c" {
+		t.Fatalf("merge = %v, want [c]", m.ModelRanking)
+	}
+	if m := merge(Config{ModelRanking: []string{"a"}}, Config{}); len(m.ModelRanking) != 1 {
+		t.Fatalf("unset upper layer must keep lower ranking: %v", m.ModelRanking)
+	}
+}
