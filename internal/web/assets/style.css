@@ -1374,7 +1374,7 @@ ul.secrets details.inline-edit { margin: 0; }
 .dg-meta { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 
 .dg-headline {
-  font-size: var(--text-lg); line-height: 1.6; max-width: 68ch;
+  font-size: var(--text-lg); line-height: 1.6;
   padding: var(--space-4) var(--space-5); margin-bottom: var(--space-5);
   background: var(--surface); border: var(--border-width) solid var(--border);
   border-left: 4px solid var(--accent); border-radius: var(--radius-lg); box-shadow: var(--shadow);
@@ -1435,9 +1435,17 @@ a.dg-sub-badge:hover { border-color: var(--accent); text-decoration: none; }
   border-radius: var(--radius); background: hsl(var(--hue-human) var(--pill-s) var(--pill-bg-l));
   border: var(--border-width) solid hsl(var(--hue-human) var(--pill-s) var(--pill-border-l));
 }
-.dg-ask-h { font-size: var(--text-sm); font-weight: 700; margin-bottom: var(--space-1); display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.dg-ask + .dg-ask { margin-top: var(--space-2); }
+.dg-ask-row { display: flex; gap: var(--space-4); align-items: center; }
+.dg-ask-main { flex: 1; min-width: 0; }
+.dg-ask-h { font-size: var(--text-sm); font-weight: 700; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.dg-ask-gist { margin: var(--space-1) 0 0; font-size: var(--text-sm); }
+.dg-ask-btn { flex: none; white-space: nowrap; }
+.dg-ask-full { margin-top: var(--space-2); font-size: var(--text-sm); }
+.dg-ask-full > summary { cursor: pointer; color: var(--text-muted); font-weight: 600; }
+.dg-ask-full .markdown { margin-top: var(--space-2); max-height: 24rem; overflow: auto; padding-right: var(--space-2); }
 .dg-ask .markdown p:last-child { margin-bottom: 0; }
-.dg-ask-btn { margin-top: var(--space-2); display: inline-block; }
+@media (max-width: 40rem) { .dg-ask-row { flex-direction: column; align-items: flex-start; } }
 
 .dg-refs { list-style: none; margin: var(--space-3) 0 0 calc(1.6rem + var(--space-3)); padding: var(--space-2) 0 0; border-top: var(--border-width) dashed var(--border); display: grid; gap: var(--space-1); }
 .dg-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); min-width: 0; }

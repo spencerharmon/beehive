@@ -38,6 +38,7 @@ type digestTaskView struct {
 	SessionHref   string
 	Running       bool
 	HumanReason   template.HTML
+	HumanGist     string // first sentence of the reason, for the collapsed ask
 	CategoryClass string
 	CategoryLabel string
 	ResolveHref   string
@@ -238,6 +239,7 @@ func (s *Server) digestCard(ctx context.Context, it digest.Item, planFor func(st
 				tv.SessionHref = pi.SessionHref
 				if pi.Status == string(plan.NeedsHuman) {
 					tv.HumanReason = pi.HumanReasonHTML()
+					tv.HumanGist = humanGist(pi.HumanReason)
 					tv.CategoryClass = pi.CategoryClass()
 					tv.CategoryLabel = pi.CategoryLabel()
 					tv.ResolveHref = "/human/" + it.Sub + "/" + id
@@ -282,6 +284,29 @@ func kindMatchesStatus(kind, status string) bool {
 	default:
 		return true
 	}
+}
+
+// humanGist reduces a NEEDS-HUMAN reason (often a full runbook) to its first
+// sentence so the briefing shows the ask at a glance; the full reason stays one
+// click away. Leading "Summary:" labels and markdown emphasis are dropped.
+func humanGist(reason string) string {
+	t := strings.Join(strings.Fields(reason), " ")
+	t = strings.TrimSpace(strings.TrimPrefix(t, "Summary:"))
+	t = strings.NewReplacer("**", "", "`", "").Replace(t)
+	const max = 240
+	for i := 0; i+1 < len(t); i++ {
+		if (t[i] == '.' || t[i] == ';') && t[i+1] == ' ' && i >= 20 {
+			return t[:i+1]
+		}
+		if i >= max {
+			cut := strings.LastIndex(t[:max], " ")
+			if cut < 40 {
+				cut = max
+			}
+			return t[:cut] + "…"
+		}
+	}
+	return t
 }
 
 func (s *Server) digestSubHref(sub string) string {

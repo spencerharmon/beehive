@@ -70,7 +70,7 @@ func TestDigestPageRenders(t *testing.T) {
 		`<h3 class="dg-card-title">Thing shipped</h3>`,
 		"t3 landed and was verified",
 		`class="status status-done"`, `href="/submodule/alpha/plan#task-t3"`, // live status + plan link
-		`href="/human/alpha/t2"`, "What <code>t2</code> needs from you", // the ask
+		`href="/human/alpha/t2"`, "<code>t2</code></div>", // the ask
 		`href="/submodule/alpha/commit/`,                            // commit link
 		"moved on since",                                            // review item whose task is now DONE
 		`<a href="/submodule/alpha/plan">alpha</a>`, "Alpha moved.", // sidebar
@@ -153,5 +153,21 @@ func TestDigestAckRejects(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(root, repo.DigestFile))
 	if strings.Contains(string(b), "id=alpha:t3 refs=t3 ack=") || gitIn(t, root, "rev-parse", "HEAD") != head {
 		t.Fatal("partial ack applied on a rejected request")
+	}
+}
+
+func TestHumanGist(t *testing.T) {
+	for in, want := range map[string]string{
+		"Summary: Ceph alert mail needs the SMTP password. Steps: 1. run agenix": "Ceph alert mail needs the SMTP password.",
+		"short":                      "short",
+		"rejected 4 times; exceeded": "rejected 4 times; exceeded",
+	} {
+		if got := humanGist(in); got != want {
+			t.Errorf("humanGist(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := strings.Repeat("word ", 80)
+	if got := humanGist(long); len(got) > 245 || !strings.HasSuffix(got, "…") {
+		t.Errorf("long gist not truncated: %q", got)
 	}
 }

@@ -32,8 +32,8 @@
 <section class="dg-lane dg-k-{{.Kind}}" id="lane-{{.Kind}}" aria-labelledby="lane-h-{{.Kind}}">
   <header class="dg-lane-h">
     <h2 id="lane-h-{{.Kind}}"><span class="dg-dot" aria-hidden="true"></span>{{.Label}} <span class="dg-lane-n">{{len .Cards}}</span></h2>
-    <p class="dg-lane-blurb">{{.Blurb}}</p>
     <button type="button" class="dg-linkbtn" data-select-lane="{{.Kind}}">Select all</button>
+    <p class="dg-lane-blurb">{{.Blurb}}</p>
   </header>
   {{range .Cards}}{{template "digest_card" .}}{{end}}
 </section>
@@ -112,9 +112,14 @@
   {{if .BodyHTML}}<div class="dg-card-body markdown">{{.BodyHTML}}</div>{{end}}
   {{range .Tasks}}{{if .ResolveHref}}
   <div class="dg-ask">
-    <div class="dg-ask-h">{{if .CategoryLabel}}<span class="{{.CategoryClass}}">{{.CategoryLabel}}</span>{{end}} What <code>{{.ID}}</code> needs from you</div>
-    {{if .HumanReason}}<div class="markdown">{{.HumanReason}}</div>{{else}}<p class="muted">The escalation recorded no reason; open the resolve workspace for the task's full context.</p>{{end}}
-    <a class="btn dg-ask-btn" href="{{.ResolveHref}}">Resolve {{.ID}} →</a>
+    <div class="dg-ask-row">
+      <div class="dg-ask-main">
+        <div class="dg-ask-h">{{if .CategoryLabel}}<span class="{{.CategoryClass}}">{{.CategoryLabel}}</span>{{end}} <code>{{.ID}}</code></div>
+        <p class="dg-ask-gist">{{if .HumanGist}}{{.HumanGist}}{{else}}The escalation recorded no reason; open it for the task's full context.{{end}}</p>
+      </div>
+      <a class="btn dg-ask-btn" href="{{.ResolveHref}}">Resolve →</a>
+    </div>
+    {{if .HumanReason}}<details class="dg-ask-full"><summary>Full escalation</summary><div class="markdown">{{.HumanReason}}</div></details>{{end}}
   </div>
   {{end}}{{end}}
   {{if or .Tasks .Commits}}
