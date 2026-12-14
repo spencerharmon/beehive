@@ -205,7 +205,10 @@ func run() error {
 		fmt.Fprintf(os.Stderr, "honeybee: %s\n", w)
 	}
 
-	sel0er := &selectt.Selector{Repo: rp0, Git: primary, Rand: rnd, TTL: ttl}
+	// HONEYBEE_ONLY_KIND restricts this pass to one selection kind (operator
+	// override; e.g. =digest runs the hive digest by hand).
+	onlyKind := selectt.Kind(strings.TrimSpace(os.Getenv("HONEYBEE_ONLY_KIND")))
+	sel0er := &selectt.Selector{Repo: rp0, Git: primary, Rand: rnd, TTL: ttl, OnlyKind: onlyKind}
 	if debug {
 		sel0er.Debug = os.Stderr
 	}
@@ -292,7 +295,7 @@ func run() error {
 		sessPush = func(ctx context.Context) error { return sessGit.Push(ctx, remote, sessBranch) }
 	}
 
-	selector := &selectt.Selector{Repo: rp, Git: gitRepo, Rand: rnd, TTL: ttl}
+	selector := &selectt.Selector{Repo: rp, Git: gitRepo, Rand: rnd, TTL: ttl, OnlyKind: onlyKind}
 	if debug {
 		selector.Debug = os.Stderr
 	}

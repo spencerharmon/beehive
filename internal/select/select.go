@@ -79,6 +79,10 @@ type Selector struct {
 	// silent; the refresh miss degrades to evaluating the local tree, so nothing
 	// is lost by not logging it.
 	Debug io.Writer
+	// OnlyKind, when set, restricts selection to candidates of that kind (an
+	// operator override, e.g. HONEYBEE_ONLY_KIND=digest to run the digest by hand
+	// while reconciles are pending). No candidate of that kind => nil.
+	OnlyKind Kind
 }
 
 // The liveness window Candidates uses to decide whether a claimed task is still
@@ -135,6 +139,15 @@ func (s *Selector) Select(ctx context.Context) (*Selection, error) {
 		return nil, err
 	}
 	pool = append(pool, hc...)
+	if s.OnlyKind != "" {
+		kept := pool[:0]
+		for _, c := range pool {
+			if c.sel.Kind == s.OnlyKind {
+				kept = append(kept, c)
+			}
+		}
+		pool = kept
+	}
 	if len(pool) == 0 {
 		return nil, nil
 	}

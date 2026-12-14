@@ -80,3 +80,24 @@ func TestSelectHiveTasksUnknownAndCorrupt(t *testing.T) {
 		t.Fatal("corrupt HIVE_TASKS.md must fail selection")
 	}
 }
+
+// OnlyKind restricts selection: the digest is picked even while reconciles pend,
+// and an unavailable kind yields nothing.
+func TestSelectOnlyKind(t *testing.T) {
+	_, g, root := hive(t)
+	sub(root, "a", map[string]string{"ROI.md": "x", "PLAN.md": "## T1 [TODO] <!-- attempts=0 deps= -->\ngo\n"})
+	g.Commit(context.Background(), "seed")
+	writeHiveTasks(t, root, "attempts=0 recurrence=24h")
+	s := sel(root, g)
+	s.OnlyKind = Digest
+	for i := 0; i < 5; i++ {
+		got, err := s.Select(context.Background())
+		if err != nil || got == nil || got.Kind != Digest {
+			t.Fatalf("want digest despite pending reconcile, got %+v %v", got, err)
+		}
+	}
+	s.OnlyKind = Review
+	if got, err := s.Select(context.Background()); err != nil || got != nil {
+		t.Fatalf("no review candidate: got %+v %v", got, err)
+	}
+}
