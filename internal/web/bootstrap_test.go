@@ -78,6 +78,7 @@ func TestDetectBootstrapSignals(t *testing.T) {
 		subReady     = "ready"     // one target with ROI + PLAN
 		subBootstrap = "bootstrap" // one target with ROI only (NeedsBootstrap)
 		subNone      = "none"      // no registered targets
+		subMixed     = "mixed"     // one planned target + one newly added, awaiting its first plan
 	)
 	cases := []struct {
 		name           string
@@ -90,6 +91,10 @@ func TestDetectBootstrapSignals(t *testing.T) {
 		{"missing config", true, false, subReady, []string{"config"}},
 		{"no submodules", true, true, subNone, []string{"submodules"}},
 		{"roi without plan", true, true, subBootstrap, []string{"plan"}},
+		// A running hive that gains a new target: the newcomer's pending first
+		// plan is routine swarm work (shown on its card), not an unfinished
+		// install, so the hive stays bootstrapped.
+		{"new target in a planned hive", true, true, subMixed, nil},
 		// A blank install trips every step: locals, then submodules (empty set),
 		// then config. No "plan" — there is no submodule to derive one for.
 		{"blank install order", false, false, subNone, []string{"locals", "submodules", "config"}},
@@ -112,6 +117,8 @@ func TestDetectBootstrapSignals(t *testing.T) {
 				subs = []repo.Submodule{bootSub(t, root, "alpha", true, true)}
 			case subBootstrap:
 				subs = []repo.Submodule{bootSub(t, root, "alpha", true, false)}
+			case subMixed:
+				subs = []repo.Submodule{bootSub(t, root, "alpha", true, true), bootSub(t, root, "beta", true, false)}
 			case subNone:
 				// no targets registered
 			}

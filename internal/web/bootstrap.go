@@ -5,8 +5,8 @@ package web
 //
 // The detector is a READ-ONLY classification that mirrors the BOOTSTRAP.md setup
 // walkthrough: it stats a handful of files and reports the SPECIFIC steps still
-// unmet (missing LOCALS.md, no runner config, no registered submodules, or a
-// submodule with ROI.md but no PLAN.md). A repo that clears every signal is
+// unmet (missing LOCALS.md, no runner config, no registered submodules, or
+// intent with no PLAN.md derived for any target yet). A repo that clears every signal is
 // BOOTSTRAPPED and gets no banner and no auto-opened agent.
 //
 // When unbootstrapped, the dashboard renders an advisory banner whose embedded
@@ -76,18 +76,27 @@ func detectBootstrap(root, cfgDir string, subs []repo.Submodule) bootstrapState 
 			Detail: "no targets are registered yet — add one with `beehive submodule add <name> <git-url>` (or the add-submodule form below)",
 		})
 	}
-	// Step 3b: a target with intent (ROI.md) but no derived PLAN.md yet. One
-	// aggregated step is enough to flag the repo; a bootstrap pass derives the
-	// plan for every such submodule.
+	// Step 3b: intent (ROI.md) exists but the swarm has never derived a plan for
+	// ANY target — the install has not yet completed its first bootstrap. Once
+	// any submodule has a PLAN.md the swarm is demonstrably running, and a newly
+	// added submodule awaiting its first plan is routine swarm work (its card
+	// shows the pending bootstrap), not an unfinished install, so it must not
+	// raise the hive-wide "not bootstrapped" banner.
+	var awaiting []string
+	planned := false
 	for _, sm := range subs {
 		if sm.NeedsBootstrap() {
-			st.Unmet = append(st.Unmet, bootstrapStep{
-				Key:    "plan",
-				Title:  "Bootstrap a plan for " + sm.Name,
-				Detail: sm.Name + " has an ROI.md but no PLAN.md — a bootstrap pass will decompose its intent into a plan",
-			})
-			break
+			awaiting = append(awaiting, sm.Name)
+		} else if fileExists(sm.PlanPath()) {
+			planned = true
 		}
+	}
+	if len(awaiting) > 0 && !planned {
+		st.Unmet = append(st.Unmet, bootstrapStep{
+			Key:    "plan",
+			Title:  "Bootstrap a plan for " + strings.Join(awaiting, ", "),
+			Detail: "no target has a PLAN.md yet — the first honeybee pass decomposes each ROI.md into a plan; make sure passes are scheduled",
+		})
 	}
 	// Step 4: the runner config.
 	if !runnerConfigured(root, cfgDir) {
