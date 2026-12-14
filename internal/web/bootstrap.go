@@ -5,8 +5,10 @@ package web
 //
 // The detector is a READ-ONLY classification that mirrors the BOOTSTRAP.md setup
 // walkthrough: it stats a handful of files and reports the SPECIFIC steps still
-// unmet (missing LOCALS.md, no runner config, no registered submodules, or
-// intent with no PLAN.md derived for any target yet). A repo that clears every signal is
+// unmet (missing LOCALS.md, no runner config, no registered submodules). A
+// target whose ROI.md has no PLAN.md yet is NOT a setup step: plans are
+// honeybee-owned, so the operator has nothing to do there beyond scheduling
+// passes — see awaitingPlans, which drives a separate informational notice. A repo that clears every signal is
 // BOOTSTRAPPED and gets no banner and no auto-opened agent.
 //
 // When unbootstrapped, the dashboard renders an advisory banner whose embedded
@@ -76,28 +78,6 @@ func detectBootstrap(root, cfgDir string, subs []repo.Submodule) bootstrapState 
 			Detail: "no targets are registered yet — add one with `beehive submodule add <name> <git-url>` (or the add-submodule form below)",
 		})
 	}
-	// Step 3b: intent (ROI.md) exists but the swarm has never derived a plan for
-	// ANY target — the install has not yet completed its first bootstrap. Once
-	// any submodule has a PLAN.md the swarm is demonstrably running, and a newly
-	// added submodule awaiting its first plan is routine swarm work (its card
-	// shows the pending bootstrap), not an unfinished install, so it must not
-	// raise the hive-wide "not bootstrapped" banner.
-	var awaiting []string
-	planned := false
-	for _, sm := range subs {
-		if sm.NeedsBootstrap() {
-			awaiting = append(awaiting, sm.Name)
-		} else if fileExists(sm.PlanPath()) {
-			planned = true
-		}
-	}
-	if len(awaiting) > 0 && !planned {
-		st.Unmet = append(st.Unmet, bootstrapStep{
-			Key:    "plan",
-			Title:  "Bootstrap a plan for " + strings.Join(awaiting, ", "),
-			Detail: "no target has a PLAN.md yet — the first honeybee pass decomposes each ROI.md into a plan; make sure passes are scheduled",
-		})
-	}
 	// Step 4: the runner config.
 	if !runnerConfigured(root, cfgDir) {
 		st.Unmet = append(st.Unmet, bootstrapStep{
@@ -107,6 +87,20 @@ func detectBootstrap(root, cfgDir string, subs []repo.Submodule) bootstrapState 
 		})
 	}
 	return st
+}
+
+// awaitingPlans lists the targets whose intent (ROI.md) has no PLAN.md yet. A
+// honeybee writes that plan on its next pass; there is no operator action
+// beyond making sure passes are scheduled, so the dashboard shows an
+// informational notice rather than a setup step.
+func awaitingPlans(subs []repo.Submodule) []string {
+	var out []string
+	for _, sm := range subs {
+		if sm.NeedsBootstrap() {
+			out = append(out, sm.Name)
+		}
+	}
+	return out
 }
 
 // runnerConfigured reports whether a runner config layer is present: either the
@@ -124,6 +118,13 @@ func runnerConfigured(root, cfgDir string) bool {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// awaitingPlans is the Server's live list of targets waiting for a honeybee to
+// write their first plan.
+func (s *Server) awaitingPlans() []string {
+	subs, _ := s.repo.Submodules()
+	return awaitingPlans(subs)
 }
 
 // bootstrapState is the Server's live detection pass: it lists the submodules

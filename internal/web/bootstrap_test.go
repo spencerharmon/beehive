@@ -90,13 +90,15 @@ func TestDetectBootstrapSignals(t *testing.T) {
 		{"missing locals", false, true, subReady, []string{"locals"}},
 		{"missing config", true, false, subReady, []string{"config"}},
 		{"no submodules", true, true, subNone, []string{"submodules"}},
-		{"roi without plan", true, true, subBootstrap, []string{"plan"}},
+		// A target awaiting its first plan is never a setup step: plans are
+		// honeybee-owned (it surfaces as the awaitingPlans notice instead).
+		{"roi without plan", true, true, subBootstrap, nil},
 		// A running hive that gains a new target: the newcomer's pending first
 		// plan is routine swarm work (shown on its card), not an unfinished
 		// install, so the hive stays bootstrapped.
 		{"new target in a planned hive", true, true, subMixed, nil},
 		// A blank install trips every step: locals, then submodules (empty set),
-		// then config. No "plan" — there is no submodule to derive one for.
+		// then config.
 		{"blank install order", false, false, subNone, []string{"locals", "submodules", "config"}},
 		// locals + config gone but a ready target present: only the two root-level
 		// steps, in setup order (locals before config).
@@ -384,5 +386,31 @@ func TestBootstrapAgentHandlerBootstrapped(t *testing.T) {
 	}
 	if wts := editWorktrees(t, root, "hive-edit-bootstrap-"); len(wts) != 0 {
 		t.Fatalf("bootstrapped /bootstrap must not open an agent worktree, got %v", wts)
+	}
+}
+
+// awaitingPlans lists exactly the targets with ROI.md and no PLAN.md, and the
+// dashboard shows them as an informational notice (linking the scheduling
+// docs), never as the setup banner.
+func TestAwaitingPlansNotice(t *testing.T) {
+	root := t.TempDir()
+	subs := []repo.Submodule{bootSub(t, root, "alpha", true, true), bootSub(t, root, "beta", true, false), bootSub(t, root, "gamma", false, false)}
+	if got := awaitingPlans(subs); !reflect.DeepEqual(got, []string{"beta"}) {
+		t.Fatalf("awaitingPlans = %v, want [beta]", got)
+	}
+	s, sroot := setup(t)
+	write(t, filepath.Join(sroot, repo.LocalsFile), "# site\n")
+	write(t, filepath.Join(sroot, "config.yaml"), "model: x\n")
+	if err := os.Remove(filepath.Join(sroot, "submodules", "alpha", repo.PlanFile)); err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, s, "/").Body.String()
+	if strings.Contains(body, "bootstrap-banner") {
+		t.Error("a target awaiting its plan must not raise the setup banner")
+	}
+	for _, want := range []string{"Waiting for a honeybee:", `<a href="/submodule/alpha/plan">alpha</a> has intent`, `href="/edit?path=BOOTSTRAP.md"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("notice missing %q", want)
+		}
 	}
 }

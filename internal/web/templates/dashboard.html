@@ -1,5 +1,8 @@
 {{template "header" .}}
 {{template "bootstrap-banner" .Bootstrap}}
+{{with .AwaitingPlans}}<aside class="plan-notice" role="note" aria-label="waiting for a honeybee">
+  <p><strong>Waiting for a honeybee:</strong> {{range $i, $n := .}}{{if $i}}, {{end}}<a href="/submodule/{{$n}}/plan">{{$n}}</a>{{end}} {{if eq (len .) 1}}has{{else}}have{{end}} intent (ROI.md) but no plan yet. Plans are written by honeybees, so there is nothing for you to do here: the next scheduled pass creates it. If this notice doesn't clear, check that honeybee passes are actually scheduled and running (<a href="/edit?path=BOOTSTRAP.md">BOOTSTRAP.md</a>, section 5 "Schedule passes").</p>
+</aside>{{end}}
 <h1>Submodules</h1>
 <p><a href="/edit?path=INFRASTRUCTURE.md">edit repo-wide infrastructure with AI</a> · deploy env is per-submodule (see each card)</p>
 <nav class="file-index" aria-label="repo instruction files">

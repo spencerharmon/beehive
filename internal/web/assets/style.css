@@ -1490,3 +1490,14 @@ a.dg-sub-badge:hover { border-color: var(--accent); text-decoration: none; }
 .dg-empty { padding: var(--space-6); text-align: center; background: var(--surface); border: var(--border-width) dashed var(--border); border-radius: var(--radius-lg); }
 .dg-alert { padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: hsl(var(--hue-arbitration) var(--pill-s) var(--pill-bg-l)); }
 @media (prefers-reduced-motion: reduce) { .dg-tile, .dg-card { transition: none; } .dg-tile:hover { transform: none; } }
+
+/* Informational: a target is waiting for its first honeybee-written plan. Not a
+ * setup step (no operator action beyond scheduling passes), so it is quieter
+ * than the bootstrap banner. */
+.plan-notice {
+  margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius); background: var(--surface-2);
+  border: var(--border-width) solid var(--border); border-left: 4px solid hsl(var(--hue-todo) 60% 55%);
+  font-size: var(--text-sm);
+}
+.plan-notice p { margin: 0; }

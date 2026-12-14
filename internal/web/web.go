@@ -686,7 +686,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	// No "Title": the dashboard is the root page, and layout.html's own
 	// {{if .Title}} falls back to the bare site name — the one page that
 	// demonstrates the fallback rather than composing one via pageTitle.
-	s.render(w, "dashboard.html", map[string]interface{}{"Subs": views, "Hygiene": hyg, "Bootstrap": s.bootstrapState(), "RootFiles": rootFiles, "RootFilesDrift": rootFilesDrift(rootFiles), "SkillsDrift": skillsDrift, "InstructionDrift": instructionDrift, "Nav": "dashboard"})
+	s.render(w, "dashboard.html", map[string]interface{}{"Subs": views, "Hygiene": hyg, "Bootstrap": s.bootstrapState(), "AwaitingPlans": s.awaitingPlans(), "RootFiles": rootFiles, "RootFilesDrift": rootFilesDrift(rootFiles), "SkillsDrift": skillsDrift, "InstructionDrift": instructionDrift, "Nav": "dashboard"})
 }
 
 // dashboardBody serves just the submodule cards (the "dashboard-cards" fragment)
