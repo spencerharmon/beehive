@@ -70,7 +70,7 @@ func TestDigestPageRenders(t *testing.T) {
 		`<h3 class="dg-card-title">Thing shipped</h3>`,
 		"t3 landed and was verified",
 		`class="status status-done"`, `href="/submodule/alpha/plan#task-t3"`, // live status + plan link
-		`href="/human/alpha/t2"`, "<code>t2</code></div>", // the ask
+		`href="/human/alpha/t2"`, `class="dg-ask-btn"`, `<a href="/submodule/alpha/plan#task-t2"`, // the ask
 		`href="/submodule/alpha/commit/`,                            // commit link
 		"moved on since",                                            // review item whose task is now DONE
 		`<a href="/submodule/alpha/plan">alpha</a>`, "Alpha moved.", // sidebar

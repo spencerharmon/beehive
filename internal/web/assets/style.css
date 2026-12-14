@@ -1440,7 +1440,13 @@ a.dg-sub-badge:hover { border-color: var(--accent); text-decoration: none; }
 .dg-ask-main { flex: 1; min-width: 0; }
 .dg-ask-h { font-size: var(--text-sm); font-weight: 700; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .dg-ask-gist { margin: var(--space-1) 0 0; font-size: var(--text-sm); }
-.dg-ask-btn { flex: none; white-space: nowrap; }
+.dg-ask-btn {
+  flex: none; white-space: nowrap; font-weight: 700; font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-4); border-radius: var(--radius);
+  background: hsl(var(--hue-human) 55% 42%); color: #fff;
+}
+.dg-ask-btn:hover { background: hsl(var(--hue-human) 55% 36%); text-decoration: none; }
+.dg-ask-btn:focus-visible { outline: 3px solid hsl(var(--hue-human) 70% 60%); outline-offset: 2px; }
 .dg-ask-full { margin-top: var(--space-2); font-size: var(--text-sm); }
 .dg-ask-full > summary { cursor: pointer; color: var(--text-muted); font-weight: 600; }
 .dg-ask-full .markdown { margin-top: var(--space-2); max-height: 24rem; overflow: auto; padding-right: var(--space-2); }
@@ -1469,8 +1475,10 @@ a.dg-sub-badge:hover { border-color: var(--accent); text-decoration: none; }
 .dg-sub-sum p { margin: 0; }
 
 .dg-bar {
-  position: sticky; bottom: var(--space-3); z-index: 5; display: flex; align-items: center; gap: var(--space-4);
-  margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg);
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--space-3); z-index: 5;
+  width: min(80rem, calc(100% - 2 * var(--space-4)));
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg);
   background: var(--surface); border: var(--border-width) solid var(--border);
   box-shadow: 0 8px 24px hsl(216 28% 16% / .16);
 }

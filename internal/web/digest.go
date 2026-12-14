@@ -67,6 +67,17 @@ type digestCardView struct {
 	Resolved bool
 }
 
+// HasRefs reports whether any task needs a reference row (NEEDS-HUMAN tasks
+// are shown in their ask block instead).
+func (c digestCardView) HasRefs() bool {
+	for _, t := range c.Tasks {
+		if t.ResolveHref == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // digestLaneView groups the cards of one kind, most urgent lane first.
 type digestLaneView struct {
 	Kind, Label, Blurb string

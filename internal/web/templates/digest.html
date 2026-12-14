@@ -114,23 +114,23 @@
   <div class="dg-ask">
     <div class="dg-ask-row">
       <div class="dg-ask-main">
-        <div class="dg-ask-h">{{if .CategoryLabel}}<span class="{{.CategoryClass}}">{{.CategoryLabel}}</span>{{end}} <code>{{.ID}}</code></div>
+        <div class="dg-ask-h">{{if .CategoryLabel}}<span class="{{.CategoryClass}}">{{.CategoryLabel}}</span>{{end}} <a href="{{.PlanHref}}" title="{{.Desc}}"><code>{{.ID}}</code></a>{{if .DocHref}} <a class="dg-ref-doc" href="{{.DocHref}}">change doc</a>{{end}}</div>
         <p class="dg-ask-gist">{{if .HumanGist}}{{.HumanGist}}{{else}}The escalation recorded no reason; open it for the task's full context.{{end}}</p>
       </div>
-      <a class="btn dg-ask-btn" href="{{.ResolveHref}}">Resolve →</a>
+      <a class="dg-ask-btn" href="{{.ResolveHref}}">Resolve →</a>
     </div>
     {{if .HumanReason}}<details class="dg-ask-full"><summary>Full escalation</summary><div class="markdown">{{.HumanReason}}</div></details>{{end}}
   </div>
   {{end}}{{end}}
-  {{if or .Tasks .Commits}}
+  {{if or .HasRefs .Commits}}
   <ul class="dg-refs">
-    {{range .Tasks}}<li class="dg-ref">
+    {{range .Tasks}}{{if not .ResolveHref}}<li class="dg-ref">
       {{if .Found}}<span class="{{.StatusClass}}" title="Current status">{{.Status}}</span>{{if .Running}} <a class="dg-live" href="{{.SessionHref}}" title="A honeybee is working on this right now">● live</a>{{end}}
       <a class="dg-ref-id" href="{{.PlanHref}}" title="{{.Desc}}">{{.ID}}</a>
       {{if .Desc}}<span class="dg-ref-desc">{{.Desc}}</span>{{end}}
       {{if .DocHref}}<a class="dg-ref-doc" href="{{.DocHref}}">change doc</a>{{end}}
       {{else}}<span class="status">gone</span> <span class="dg-ref-id">{{.ID}}</span> <span class="dg-ref-desc muted">no longer in the plan</span>{{end}}
-    </li>{{end}}
+    </li>{{end}}{{end}}
     {{range .Commits}}<li class="dg-ref dg-ref-commit">
       <span class="dg-commit-ic" aria-hidden="true">⎇</span>{{if .Href}}<a class="dg-ref-id" href="{{.Href}}"><code>{{.Short}}</code></a>{{else}}<code class="dg-ref-id">{{.Short}}</code>{{end}}
       {{if .Subject}}<span class="dg-ref-desc">{{.Subject}}</span>{{end}}
