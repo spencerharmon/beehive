@@ -82,7 +82,13 @@ func met(t *testing.T, r *Runner, sel *selectt.Selection) []bool {
 }
 
 func digestBody(base string) string {
-	return "<!-- Beehive-Digest: base=" + base + " generated=2026-12-12T06:00:00Z -->\n# Hive digest\n\n## a\n- did a thing <!-- digest-item id=a:thing refs=T1 -->\n"
+	return "<!-- Beehive-Digest: base=" + base + " generated=2026-12-12T06:00:00Z -->\n# Hive digest\n\n" +
+		"A quiet day: the hive seeded its task list and nothing else changed, so there is nothing that needs the operator.\n\n" +
+		"## hive\n" + digestItem("hive:seed")
+}
+
+func digestItem(id string) string {
+	return "- **Hive task list seeded** — HIVE_TASKS.md now schedules the daily digest, so this summary will refresh every 24 hours without anyone starting it. <!-- digest-item id=" + id + " kind=note sub=hive -->\n"
 }
 
 func TestDigestChecklistAndRearm(t *testing.T) {
@@ -187,7 +193,7 @@ func TestDigestBaseMustAdvance(t *testing.T) {
 	}
 	head, _ := r.Git.Head(ctx)
 	r.BaseMain = head
-	writeFile(t, root, repo.DigestFile, digestBody(base)+"- more <!-- digest-item id=a:more -->\n")
+	writeFile(t, root, repo.DigestFile, digestBody(base)+digestItem("hive:more"))
 	if err := r.Git.CommitPaths(ctx, "same base", repo.DigestFile); err != nil {
 		t.Fatal(err)
 	}

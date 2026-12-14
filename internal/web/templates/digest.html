@@ -1,23 +1,136 @@
 {{template "header" .}}
-<h1>Digest</h1>
-{{if .Due}}<p class="muted">Next digest pass: {{.Due}}.</p>{{end}}
+<div class="dg">
+<header class="dg-hero">
+  <div class="dg-eyebrow">Hive digest{{if .Generated}} · written {{.GeneratedAgo}}{{end}}</div>
+  <h1 class="dg-title">What the hive has been up to</h1>
+  <p class="dg-meta">
+    {{if .Through}}Covers activity through <code title="{{.Base}}">{{.BaseShort}}</code> ({{.Through}}).{{end}}
+    {{if .Due}}Next digest {{.Due}}.{{end}}
+  </p>
+</header>
+
 {{if not .Exists}}
-<p>No digest yet. The DIGEST honeybee writes <code>DIGEST.md</code> on its first scheduled run.</p>
+<section class="dg-empty">
+  <h2>No digest yet</h2>
+  <p>The DIGEST honeybee writes the first one on its next scheduled pass{{if .Due}} ({{.Due}}){{end}}. It will summarize what landed, what is in flight, and what is waiting on you.</p>
+</section>
 {{else if .ParseError}}
-<p class="error" role="alert">DIGEST.md does not parse: {{.ParseError}}</p>
+<p class="dg-alert" role="alert"><strong>DIGEST.md does not parse:</strong> {{.ParseError}}</p>
 <div class="markdown">{{.Raw}}</div>
 {{else}}
-<p class="muted">Covers hive history up to <code>{{.Base}}</code>{{if .Generated}}, written {{.Generated}}{{end}}. {{.Pending}} unacknowledged. Acknowledging means "I've seen this"; it resolves nothing.</p>
-<form method="post" action="/digest/ack">
-{{range .Sections}}<section class="digest-section">
-{{if .Title}}<h2>{{.Title}}</h2>{{end}}
-{{if .BodyHTML}}<div class="markdown">{{.BodyHTML}}</div>{{end}}
-{{if .Items}}<ul class="digest-items">
-{{range .Items}}<li{{if .Acked}} class="muted"{{end}}><label>{{if .Acked}}<input type="checkbox" checked disabled> {{else}}<input type="checkbox" name="id" value="{{.ID}}"> {{end}}<span class="markdown">{{.TextHTML}}</span></label>{{if .Refs}} <small class="muted">{{.Refs}}</small>{{end}}{{if .Acked}} <small class="muted">acknowledged {{.Ack}}</small>{{end}}</li>
-{{end}}</ul>{{end}}
+
+<section class="dg-headline markdown" aria-label="Summary">{{.Headline}}</section>
+
+<nav class="dg-tiles" aria-label="Counts by type">
+{{range .Tiles}}<a class="dg-tile dg-k-{{.Kind}}{{if not .N}} is-zero{{end}}" href="#lane-{{.Kind}}"><span class="dg-tile-n">{{.N}}</span><span class="dg-tile-l">{{.Label}}</span></a>
+{{end}}</nav>
+
+<form method="post" action="/digest/ack" id="dg-form">
+<div class="dg-layout">
+<div class="dg-main">
+{{range .Lanes}}
+<section class="dg-lane dg-k-{{.Kind}}" id="lane-{{.Kind}}" aria-labelledby="lane-h-{{.Kind}}">
+  <header class="dg-lane-h">
+    <h2 id="lane-h-{{.Kind}}"><span class="dg-dot" aria-hidden="true"></span>{{.Label}} <span class="dg-lane-n">{{len .Cards}}</span></h2>
+    <p class="dg-lane-blurb">{{.Blurb}}</p>
+    <button type="button" class="dg-linkbtn" data-select-lane="{{.Kind}}">Select all</button>
+  </header>
+  {{range .Cards}}{{template "digest_card" .}}{{end}}
 </section>
+{{else}}
+<section class="dg-empty"><h2>All caught up</h2><p>Every item in this digest has been acknowledged. The next digest will report anything new.</p></section>
 {{end}}
-{{if .Pending}}<p><button class="btn" type="submit">Acknowledge selected</button></p>{{end}}
+
+{{if .Seen}}
+<details class="dg-seen">
+  <summary>Seen ({{len .Seen}}) <span class="muted">— acknowledged; the next digest drops these or reports what changed</span></summary>
+  {{range .Seen}}{{template "digest_card" .}}{{end}}
+</details>
+{{end}}
+</div>
+
+<aside class="dg-side" aria-label="By submodule">
+  <h2 class="dg-side-h">By submodule</h2>
+  {{range .Subs}}
+  <section class="dg-sub">
+    <h3>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h3>
+    {{if .Counts}}<p class="dg-sub-counts">{{range .Counts}}<span class="dg-chipk dg-k-{{.Kind}}">{{.N}} {{.Label}}</span>{{end}}</p>{{end}}
+    <div class="markdown dg-sub-sum">{{.Summary}}</div>
+  </section>
+  {{end}}
+</aside>
+</div>
+
+{{if .Pending}}
+<div class="dg-bar" role="region" aria-label="Acknowledge">
+  <span class="dg-bar-count" id="dg-count" aria-live="polite">Select items you've read</span>
+  <span class="dg-bar-hint">Acknowledging means "I've seen this" — it resolves nothing. The next digest drops it unless something changes.</span>
+  <button class="btn" type="submit" id="dg-submit" disabled>Acknowledge</button>
+</div>
+{{end}}
 </form>
+<script>
+(function(){
+  var f=document.getElementById('dg-form'); if(!f) return;
+  var out=document.getElementById('dg-count'), btn=document.getElementById('dg-submit');
+  function sync(){
+    var n=f.querySelectorAll('input[name=id]:checked').length;
+    if(out) out.textContent = n ? n+' selected' : "Select items you've read";
+    if(btn) btn.disabled = !n;
+    f.querySelectorAll('.dg-card').forEach(function(c){var i=c.querySelector('input[name=id]'); c.classList.toggle('is-selected', !!(i&&i.checked));});
+  }
+  f.addEventListener('change', sync);
+  f.querySelectorAll('[data-select-lane]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var boxes=document.querySelectorAll('#lane-'+b.dataset.selectLane+' input[name=id]');
+      var all=Array.prototype.every.call(boxes,function(x){return x.checked});
+      boxes.forEach(function(x){x.checked=!all}); b.textContent = all ? 'Select all' : 'Clear'; sync();
+    });
+  });
+  sync();
+})();
+</script>
 {{end}}
+</div>
 {{template "footer"}}
+
+{{define "digest_card"}}
+<article class="dg-card dg-k-{{.Kind}}{{if .Acked}} is-acked{{end}}" id="item-{{.ID}}">
+  <div class="dg-card-top">
+    {{if .Acked}}<span class="dg-check is-done" title="Acknowledged {{.AckAgo}}" aria-label="Acknowledged">✓</span>
+    {{else}}<label class="dg-check"><input type="checkbox" name="id" value="{{.ID}}" aria-label="Acknowledge: {{.Title}}"></label>{{end}}
+    <div class="dg-card-head">
+      <div class="dg-card-meta">
+        {{if .SubHref}}<a class="dg-sub-badge" href="{{.SubHref}}">{{.Sub}}</a>{{else if .Sub}}<span class="dg-sub-badge">{{.Sub}}</span>{{end}}
+        <span class="dg-kind dg-k-{{.Kind}}">{{.KindLabel}}</span>
+        {{if .Resolved}}<span class="dg-moved" title="Every referenced task has changed status since this digest was written">moved on since</span>{{end}}
+        {{if .Acked}}<span class="muted">seen {{.AckAgo}}</span>{{end}}
+      </div>
+      <h3 class="dg-card-title">{{.Title}}</h3>
+    </div>
+  </div>
+  {{if .BodyHTML}}<div class="dg-card-body markdown">{{.BodyHTML}}</div>{{end}}
+  {{range .Tasks}}{{if .ResolveHref}}
+  <div class="dg-ask">
+    <div class="dg-ask-h">{{if .CategoryLabel}}<span class="{{.CategoryClass}}">{{.CategoryLabel}}</span>{{end}} What <code>{{.ID}}</code> needs from you</div>
+    {{if .HumanReason}}<div class="markdown">{{.HumanReason}}</div>{{else}}<p class="muted">The escalation recorded no reason; open the resolve workspace for the task's full context.</p>{{end}}
+    <a class="btn dg-ask-btn" href="{{.ResolveHref}}">Resolve {{.ID}} →</a>
+  </div>
+  {{end}}{{end}}
+  {{if or .Tasks .Commits}}
+  <ul class="dg-refs">
+    {{range .Tasks}}<li class="dg-ref">
+      {{if .Found}}<span class="{{.StatusClass}}" title="Current status">{{.Status}}</span>{{if .Running}} <a class="dg-live" href="{{.SessionHref}}" title="A honeybee is working on this right now">● live</a>{{end}}
+      <a class="dg-ref-id" href="{{.PlanHref}}" title="{{.Desc}}">{{.ID}}</a>
+      {{if .Desc}}<span class="dg-ref-desc">{{.Desc}}</span>{{end}}
+      {{if .DocHref}}<a class="dg-ref-doc" href="{{.DocHref}}">change doc</a>{{end}}
+      {{else}}<span class="status">gone</span> <span class="dg-ref-id">{{.ID}}</span> <span class="dg-ref-desc muted">no longer in the plan</span>{{end}}
+    </li>{{end}}
+    {{range .Commits}}<li class="dg-ref dg-ref-commit">
+      <span class="dg-commit-ic" aria-hidden="true">⎇</span>{{if .Href}}<a class="dg-ref-id" href="{{.Href}}"><code>{{.Short}}</code></a>{{else}}<code class="dg-ref-id">{{.Short}}</code>{{end}}
+      {{if .Subject}}<span class="dg-ref-desc">{{.Subject}}</span>{{end}}
+    </li>{{end}}
+  </ul>
+  {{end}}
+</article>
+{{end}}

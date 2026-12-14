@@ -111,3 +111,56 @@ func TestAckUnknownIsAtomic(t *testing.T) {
 		t.Fatal("partial ack applied")
 	}
 }
+
+const good = `<!-- Beehive-Digest: base=abcdef1 generated=2026-12-12T06:00:00Z -->
+# Hive digest
+
+Flux shipped its IPv6 work and one task needs a secret from you; everything else is moving normally through review.
+
+## flux
+- **IPv6 WireGuard endpoint live** — Clients can now reach the VPN over IPv6, which removes the last IPv4-only path into the LAN. <!-- digest-item id=flux:ipv6 kind=shipped sub=flux tasks=wg-ipv6 commits=abcdef1 -->
+- **SMTP password needed for Ceph alerts** — Alert mail cannot be delivered until the relay password is stored; until then Ceph failures only show in Grafana. <!-- digest-item id=flux:smtp kind=needs-you sub=flux tasks=smtp -->
+`
+
+func TestKindsTitlesAndLint(t *testing.T) {
+	d, err := Parse(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := d.Items[1]
+	if it.Kind != "needs-you" || it.Sub != "flux" || it.Title != "SMTP password needed for Ceph alerts" ||
+		!strings.HasPrefix(it.Body, "Alert mail") || len(it.Tasks) != 1 {
+		t.Fatalf("item: %+v", it)
+	}
+	if errs := Lint(d); len(errs) != 0 {
+		t.Fatalf("lint: %v", errs)
+	}
+	// Legacy items parse with kind=note and sub=section, but fail the floor.
+	legacy, err := Parse(sample)
+	if err != nil || legacy.Items[0].Kind != "note" || legacy.Items[0].Sub != "flux" {
+		t.Fatalf("legacy: %v %+v", err, legacy.Items[0])
+	}
+	if len(Lint(legacy)) == 0 {
+		t.Fatal("legacy digest passed the quality floor")
+	}
+	if _, err := Parse(strings.Replace(good, "kind=shipped", "kind=great", 1)); err == nil {
+		t.Fatal("unknown kind parsed")
+	}
+	bad, _ := Parse(strings.Replace(good, "kind=needs-you sub=flux tasks=smtp", "kind=needs-you sub=flux", 1))
+	if errs := Lint(bad); len(errs) != 1 || !strings.Contains(errs[0].Error(), "tasks=") {
+		t.Fatalf("needs-you without tasks: %v", errs)
+	}
+}
+
+func TestGround(t *testing.T) {
+	d, _ := Parse(good)
+	r := Resolver{
+		HasSub:    func(s string) bool { return s == "flux" },
+		HasTask:   func(s, id string) bool { return id == "wg-ipv6" },
+		HasCommit: func(sha string) bool { return true },
+	}
+	errs := Ground(d, r)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "task smtp") {
+		t.Fatalf("ground: %v", errs)
+	}
+}

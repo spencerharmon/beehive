@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -18,27 +19,87 @@ import (
 	"github.com/spencerharmon/beehive/internal/repo"
 )
 
-// digestItemView is one rendered DIGEST.md item.
-type digestItemView struct {
-	ID       string
-	TextHTML template.HTML
-	Refs     string
-	Acked    bool
-	Ack      string
+// The digest page is a briefing, not a log (docs/digest.md): the DIGEST
+// honeybee writes the narrative and classifies each item; beehived grounds it,
+// resolving every task id and commit against the live hive into status pills,
+// plan rows, change docs, NEEDS-HUMAN reasons and resolve actions. The agent
+// never writes a URL, and the operator always sees the CURRENT status next to
+// what the digest said.
+
+// digestTaskView is one task reference, resolved against its live PLAN.md.
+type digestTaskView struct {
+	ID            string
+	Found         bool
+	Status        string
+	StatusClass   string
+	Desc          string
+	PlanHref      string
+	DocHref       string
+	SessionHref   string
+	Running       bool
+	HumanReason   template.HTML
+	CategoryClass string
+	CategoryLabel string
+	ResolveHref   string
 }
 
-// digestSectionView is one rendered DIGEST.md heading.
-type digestSectionView struct {
-	Title    string
-	BodyHTML template.HTML
-	Items    []digestItemView
+type digestCommitView struct {
+	Short, Href, Subject string
 }
 
-// digestGet renders the hive-root DIGEST.md (docs/digest.md): per-section
-// summaries plus one checkbox per unacknowledged item for bulk acknowledgement.
+// digestCardView is one rendered digest item.
+type digestCardView struct {
+	ID        string
+	Kind      string
+	KindLabel string
+	Sub       string
+	SubHref   string
+	Title     string
+	BodyHTML  template.HTML
+	Tasks     []digestTaskView
+	Commits   []digestCommitView
+	Acked     bool
+	AckAgo    string
+	// Resolved: every referenced task now sits in a different phase than the
+	// item's kind implies (e.g. a needs-you task that is no longer NEEDS-HUMAN),
+	// so the card is flagged as possibly stale since the digest was written.
+	Resolved bool
+}
+
+// digestLaneView groups the cards of one kind, most urgent lane first.
+type digestLaneView struct {
+	Kind, Label, Blurb string
+	Cards              []digestCardView
+}
+
+// digestSubView is one submodule's summary for the sidebar.
+type digestSubView struct {
+	Name, Href string
+	Summary    template.HTML
+	Counts     []digestCount
+}
+
+type digestCount struct {
+	Kind, Label string
+	N           int
+}
+
+var laneBlurb = map[string]string{
+	"needs-you": "Waiting on your input. Nothing downstream moves until these are answered.",
+	"blocked":   "Stuck on something other than you: a dependency, a failing check, an outside system.",
+	"shipped":   "Landed and verified since the last digest.",
+	"review":    "Implemented and waiting for an independent review.",
+	"progress":  "Actively being worked.",
+	"intent":    "Changes to what the hive is aiming for (ROI edits, new targets).",
+	"note":      "Worth knowing; no action implied.",
+}
+
+// digestGet renders the briefing.
 func (s *Server) digestGet(w http.ResponseWriter, r *http.Request) {
-	data := map[string]interface{}{"Title": pageTitle("digest"), "Nav": "digest"}
-	if due, ok := s.digestDue(); ok {
+	ctx := r.Context()
+	now := time.Now()
+	data := map[string]interface{}{"Title": pageTitle("digest"), "Nav": "digest", "Wide": true}
+	if due, ok := s.digestDue(now); ok {
 		data["Due"] = due
 	}
 	b, err := os.ReadFile(filepath.Join(s.repo.Root, repo.DigestFile))
@@ -58,29 +119,190 @@ func (s *Server) digestGet(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "digest.html", data)
 		return
 	}
-	var secs []digestSectionView
-	for _, sec := range d.Sections() {
-		v := digestSectionView{Title: sec.Title, BodyHTML: renderMarkdown(sec.Body)}
-		for _, it := range sec.Items {
-			iv := digestItemView{ID: it.ID, TextHTML: renderMarkdown(it.Text), Refs: strings.Join(it.Refs, ", "), Acked: it.Acked()}
-			if it.Acked() {
-				iv.Ack = it.Ack.UTC().Format(time.RFC3339)
-			}
-			v.Items = append(v.Items, iv)
+
+	plans := map[string]*Plan{}
+	planFor := func(sub string) *Plan {
+		if p, ok := plans[sub]; ok {
+			return p
 		}
-		secs = append(secs, v)
+		var out *Plan
+		if sm, err := s.submodule(sub); err == nil {
+			if p, err := s.planViewData(ctx, sm); err == nil {
+				out = &p
+			}
+		}
+		plans[sub] = out
+		return out
 	}
+
+	lanes := map[string]*digestLaneView{}
+	var seen []digestCardView
+	subCounts := map[string]map[string]int{}
+	pending := 0
+	for _, it := range d.Items {
+		c := s.digestCard(ctx, it, planFor, now)
+		if c.Acked {
+			seen = append(seen, c)
+			continue
+		}
+		pending++
+		l := lanes[c.Kind]
+		if l == nil {
+			l = &digestLaneView{Kind: c.Kind, Label: digest.KindLabel(c.Kind), Blurb: laneBlurb[c.Kind]}
+			lanes[c.Kind] = l
+		}
+		l.Cards = append(l.Cards, c)
+		if subCounts[c.Sub] == nil {
+			subCounts[c.Sub] = map[string]int{}
+		}
+		subCounts[c.Sub][c.Kind]++
+	}
+	var laneList []digestLaneView
+	var tiles []digestCount
+	for _, k := range digest.Kinds {
+		n := 0
+		if l := lanes[k]; l != nil {
+			laneList = append(laneList, *l)
+			n = len(l.Cards)
+		}
+		tiles = append(tiles, digestCount{Kind: k, Label: digest.KindLabel(k), N: n})
+	}
+
+	var subs []digestSubView
+	for _, sec := range d.Sections() {
+		if sec.Title == "" {
+			continue
+		}
+		v := digestSubView{Name: sec.Title, Summary: renderMarkdown(sec.Body), Href: s.digestSubHref(sec.Title)}
+		for _, k := range digest.Kinds {
+			if n := subCounts[sec.Title][k]; n > 0 {
+				v.Counts = append(v.Counts, digestCount{Kind: k, Label: digest.KindLabel(k), N: n})
+			}
+		}
+		subs = append(subs, v)
+	}
+
+	data["Headline"] = renderMarkdown(d.Intro())
 	data["Base"] = d.Base
-	if !d.Generated.IsZero() {
-		data["Generated"] = d.Generated.UTC().Format(time.RFC3339)
+	data["BaseShort"] = shortSHA(d.Base)
+	if when, err := s.git.Run(ctx, "show", "-s", "--format=%cI", d.Base); err == nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(when)); err == nil {
+			data["Through"] = t.Local().Format("Mon Jan 2, 15:04")
+		}
 	}
-	data["Sections"] = secs
-	data["Pending"] = len(d.Pending())
+	if !d.Generated.IsZero() {
+		data["Generated"] = d.Generated.Local().Format("Mon Jan 2, 15:04")
+		data["GeneratedAgo"] = humanAgo(now.Sub(d.Generated)) + " ago"
+	}
+	data["Tiles"] = tiles
+	data["Lanes"] = laneList
+	data["Seen"] = seen
+	data["Subs"] = subs
+	data["Pending"] = pending
 	s.render(w, "digest.html", data)
 }
 
-// digestDue reports when the HIVE_TASKS.md digest task is next selectable.
-func (s *Server) digestDue() (string, bool) {
+// digestCard resolves one item into a card.
+func (s *Server) digestCard(ctx context.Context, it digest.Item, planFor func(string) *Plan, now time.Time) digestCardView {
+	c := digestCardView{
+		ID: it.ID, Kind: it.Kind, KindLabel: digest.KindLabel(it.Kind), Sub: it.Sub,
+		SubHref: s.digestSubHref(it.Sub), Title: it.Title, Acked: it.Acked(),
+	}
+	if c.Title == "" {
+		c.Title = it.Text
+	} else {
+		c.BodyHTML = renderMarkdown(it.Body)
+	}
+	if it.Acked() {
+		c.AckAgo = humanAgo(now.Sub(it.Ack)) + " ago"
+	}
+	var p *Plan
+	if it.Sub != "" && it.Sub != repo.HiveScope {
+		p = planFor(it.Sub)
+	}
+	moved := 0
+	for _, id := range it.Tasks {
+		tv := digestTaskView{ID: id}
+		if p != nil {
+			for _, pi := range p.Items {
+				if pi.ID != id {
+					continue
+				}
+				tv.Found = true
+				tv.Status = pi.Status
+				tv.StatusClass = pi.StatusClass()
+				tv.Desc = pi.Desc
+				tv.PlanHref = "/submodule/" + it.Sub + "/plan#task-" + id
+				tv.DocHref = pi.DocHref
+				tv.Running = pi.Running
+				tv.SessionHref = pi.SessionHref
+				if pi.Status == string(plan.NeedsHuman) {
+					tv.HumanReason = pi.HumanReasonHTML()
+					tv.CategoryClass = pi.CategoryClass()
+					tv.CategoryLabel = pi.CategoryLabel()
+					tv.ResolveHref = "/human/" + it.Sub + "/" + id
+				}
+				if !kindMatchesStatus(it.Kind, pi.Status) {
+					moved++
+				}
+				break
+			}
+		}
+		c.Tasks = append(c.Tasks, tv)
+	}
+	c.Resolved = len(it.Tasks) > 0 && moved == len(it.Tasks)
+	for _, sha := range it.Commits {
+		cv := digestCommitView{Short: shortSHA(sha)}
+		if safeSHA(sha) {
+			if subj, err := s.git.Run(ctx, "show", "-s", "--format=%s", sha); err == nil {
+				cv.Subject = strings.TrimSpace(subj)
+				if c.SubHref != "" {
+					cv.Href = "/submodule/" + it.Sub + "/commit/" + sha
+				}
+			}
+		}
+		c.Commits = append(c.Commits, cv)
+	}
+	return c
+}
+
+// kindMatchesStatus reports whether a task's live status is still what the
+// item's kind describes; when no referenced task matches any more, the card is
+// flagged as having moved on since the digest was written.
+func kindMatchesStatus(kind, status string) bool {
+	switch kind {
+	case "needs-you":
+		return status == string(plan.NeedsHuman)
+	case "review":
+		return status == string(plan.NeedsReview) || status == string(plan.NeedsArb)
+	case "shipped":
+		return status == string(plan.Done)
+	case "progress", "blocked":
+		return status == string(plan.TODO) || status == string(plan.NeedsReview) || status == string(plan.NeedsArb)
+	default:
+		return true
+	}
+}
+
+func (s *Server) digestSubHref(sub string) string {
+	if sub == "" || sub == repo.HiveScope {
+		return ""
+	}
+	if _, err := s.submodule(sub); err != nil {
+		return ""
+	}
+	return "/submodule/" + sub + "/plan"
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 8 {
+		return sha[:8]
+	}
+	return sha
+}
+
+// digestDue describes when the HIVE_TASKS.md digest task is next selectable.
+func (s *Server) digestDue(now time.Time) (string, bool) {
 	b, err := os.ReadFile(filepath.Join(s.repo.Root, repo.HiveTasksFile))
 	if err != nil {
 		return "", false
@@ -93,10 +315,10 @@ func (s *Server) digestDue() (string, bool) {
 	if t == nil {
 		return "", false
 	}
-	if t.NotBefore.IsZero() || !t.NotBefore.After(time.Now()) {
-		return "now", true
+	if t.NotBefore.IsZero() || !t.NotBefore.After(now) {
+		return "due now", true
 	}
-	return t.NotBefore.UTC().Format(time.RFC3339), true
+	return "in " + humanAgo(t.NotBefore.Sub(now)) + " (" + t.NotBefore.Local().Format("Mon 15:04") + ")", true
 }
 
 // digestAck deterministically records the operator's acknowledgement of the

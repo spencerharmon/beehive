@@ -85,6 +85,17 @@ func (r *Runner) digestCommitted(ctx context.Context) (bool, string) {
 	if _, err := r.Git.Run(ctx, "merge-base", "--is-ancestor", d.Base, "HEAD"); err != nil {
 		return false, fmt.Sprintf("stamp base %s is not a commit in this branch's history", d.Base)
 	}
+	hasCommit := func(sha string) bool {
+		_, err := r.Git.Run(ctx, "cat-file", "-e", sha+"^{commit}")
+		return err == nil
+	}
+	if errs := digest.Check(d, digest.HiveResolver(r.Repo.Root, hasCommit)); len(errs) > 0 {
+		msgs := make([]string, 0, len(errs))
+		for _, e := range errs {
+			msgs = append(msgs, e.Error())
+		}
+		return false, "run `beehive digest verify` and fix: " + strings.Join(msgs, "; ")
+	}
 	if r.BaseMain != "" {
 		if prev, err := r.Git.Show(ctx, r.BaseMain, repo.DigestFile); err == nil {
 			if pd, perr := digest.Parse(prev); perr == nil && pd.Base == d.Base {

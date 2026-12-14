@@ -44,6 +44,7 @@ func TestDigestVerify(t *testing.T) {
 		cmd := digestCmd()
 		var out bytes.Buffer
 		cmd.SetOut(&out)
+		cmd.SetErr(&out)
 		cmd.SetArgs([]string{"verify"})
 		err := cmd.ExecuteContext(context.Background())
 		return out.String(), err
@@ -56,11 +57,23 @@ func TestDigestVerify(t *testing.T) {
 	if _, err := verify(); err == nil {
 		t.Fatal("missing DIGEST.md passed")
 	}
-	stamp := "<!-- Beehive-Digest: base=" + strings.TrimSpace(string(head)) + " -->\n# Hive digest\n"
-	write(stamp + "- a <!-- digest-item id=x:a -->\n- b <!-- digest-item id=x:b ack=2026-12-12T00:00:00Z -->\n")
+	stamp := "<!-- Beehive-Digest: base=" + strings.TrimSpace(string(head)) + " generated=2026-12-12T00:00:00Z -->\n# Hive digest\n\n" +
+		"Nothing landed today; the hive only seeded its task list, so there is nothing for the operator to act on.\n\n## hive\n"
+	good := "- **Digest scheduled** — HIVE_TASKS.md now runs this digest every day, so the summary refreshes without anyone starting it. <!-- digest-item id=hive:a kind=note sub=hive commits=" + strings.TrimSpace(string(head))[:12] + " -->\n"
+	write(stamp + good)
 	out, err := verify()
-	if err != nil || !strings.Contains(out, "items=2 pending=1") {
+	if err != nil || !strings.Contains(out, "items=1 pending=1") {
 		t.Fatalf("valid digest: %q %v", out, err)
+	}
+	// Quality floor: a thin, unclassified item fails verify.
+	write(stamp + "- b <!-- digest-item id=x:b -->\n")
+	if out, err := verify(); err == nil || !strings.Contains(out, "kind= is required") || !strings.Contains(out, "bold title") {
+		t.Fatalf("thin item: %v\n%s", err, out)
+	}
+	// Grounding: a task that is not in any PLAN.md fails.
+	write(stamp + strings.Replace(good, "sub=hive commits=", "sub=hive tasks=nope commits=", 1) + strings.Replace(strings.Replace(good, "id=hive:a", "id=x:c", 1), "sub=hive", "sub=missing", 1))
+	if out, err := verify(); err == nil || !strings.Contains(out, "sub=missing is not a submodule") {
+		t.Fatalf("unknown submodule: %v\n%s", err, out)
 	}
 	write(stamp + "- a <!-- digest-item -->\n")
 	if _, err := verify(); err == nil {

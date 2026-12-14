@@ -31,8 +31,19 @@ func digestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := git.New(root).Run(cmd.Context(), "cat-file", "-e", d.Base+"^{commit}"); err != nil {
+			g := git.New(root)
+			hasCommit := func(sha string) bool {
+				_, err := g.Run(cmd.Context(), "cat-file", "-e", sha+"^{commit}")
+				return err == nil
+			}
+			if !hasCommit(d.Base) {
 				return fmt.Errorf("digest: stamp base %s is not a commit in this repo", d.Base)
+			}
+			if errs := digest.Check(d, digest.HiveResolver(root, hasCommit)); len(errs) > 0 {
+				for _, e := range errs {
+					fmt.Fprintln(cmd.ErrOrStderr(), "  -", e)
+				}
+				return fmt.Errorf("digest: %d problem(s); fix them and re-run", len(errs))
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "DIGEST.md ok: base=%s items=%d pending=%d\n", d.Base, len(d.Items), len(d.Pending()))
 			return nil

@@ -59,19 +59,50 @@ Check: beehive digest verify
 <!-- Beehive-Digest: base=<sha> generated=<RFC3339> -->
 # Hive digest
 
-<overall picture>
+<headline: 2-4 sentences, the "so what">
 
-## <submodule>
-<one short paragraph>
+## <submodule, or hive>
+<1-3 sentence summary>
 
-- <one-line item> <!-- digest-item id=<sm>:<slug> refs=<task ids, shas> -->
-- <one-line item> <!-- digest-item id=<sm>:<slug> refs=... ack=<RFC3339> -->
+- **<Title>** — <explanation> <!-- digest-item id=<sub>:<slug> kind=<kind> sub=<sub> tasks=<ids> commits=<shas> -->
 ```
 
 - `base` is the hive commit the digest summarizes up to; the next pass reads only history after
   it. This bounds every pass's reading (the ratchet).
-- Items are single lines with a unique id. `refs` is the agent's own bookkeeping for telling,
-  next time, whether the picture changed.
+- `kind` is one of `needs-you`, `blocked`, `shipped`, `review`, `progress`, `intent`, `note`
+  (briefing order, most urgent first).
+- The agent writes narrative and citations only, never URLs. beehived grounds every citation.
+
+**Quality floor** (`digest.Lint` + `digest.Ground`, run by `beehive digest verify` and by the
+runner's completion check, so a thin or invented digest cannot complete):
+- a headline of at least 80 characters and a `generated=` stamp;
+- every item: `kind`, `sub`, a `**bold title**` of at most 90 characters, and at least 60
+  characters of explanation; no carried-over `ack=`;
+- `tasks=` required for needs-you, blocked, review and progress; shipped needs tasks or commits;
+- every cited submodule exists, every task id is in that submodule's PLAN.md, and every commit is
+  a hive commit.
+
+Older items without `kind`/`sub` still parse (as `note`, attributed to their section), so an
+existing digest keeps rendering until the next pass rewrites it.
+
+## The `/digest` page
+
+A briefing, read top to bottom in about two minutes:
+
+1. **Headline**: the agent's 2-4 sentence summary.
+2. **Count tiles** per kind, linking to their lane.
+3. **Lanes in urgency order**: Needs you, Blocked, Shipped, In review, In progress, Intent changes,
+   Notes. Each card shows the submodule, kind, title and explanation, then its grounded references:
+   - each task's **current** status pill, a link to its plan row, its change doc, and a live
+     session link if a honeybee is working on it now;
+   - for a NEEDS-HUMAN task, the recorded reason, its escalation category and a **Resolve** button
+     (`/human/<sm>/<id>`);
+   - commit subjects linked to the commit view;
+   - a "moved on since" flag when every cited task has left the state the item describes, so a
+     stale claim is visible rather than silently wrong.
+4. **By submodule** sidebar: each section's summary with per-kind counts, linked to its plan.
+5. **Seen**: acknowledged items, collapsed.
+6. A sticky **Acknowledge** bar with a live selection count and a per-lane "Select all".
 
 ## Acknowledgement
 

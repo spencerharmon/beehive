@@ -13,8 +13,16 @@
 //	## <section, usually a submodule name>
 //	Summary markdown for the section.
 //
-//	- <one-line item text> <!-- digest-item id=<id> refs=<a,b> -->
-//	- <one-line item text> <!-- digest-item id=<id> refs=<a,b> ack=<RFC3339> -->
+//	- **<title>** — <explanation> <!-- digest-item id=<id> kind=<kind> sub=<sm> tasks=<a,b> commits=<sha,sha> -->
+//	- **<title>** — <explanation> <!-- digest-item id=<id> kind=<kind> ... ack=<RFC3339> -->
+//
+// kind classifies the item for the briefing (Kinds); sub names the submodule
+// ("hive" for hive-wide); tasks are task ids in that submodule's PLAN.md and
+// commits are hive commit shas. beehived renders those as live links (status,
+// plan row, change doc, commit, NEEDS-HUMAN reason), so the prose never carries
+// URLs. Lint is the quality floor the runner and `beehive digest verify` enforce;
+// Ground checks every reference exists. Older items without kind/sub still parse
+// (kind "note") so an existing digest keeps rendering.
 //
 // The stamp's base is the hive commit the digest summarizes up to: the next
 // digest pass reads only history after it (the ratchet that keeps every pass's
@@ -42,12 +50,50 @@ var (
 	shaRe   = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
+// Kinds are the item classes, in briefing order (most urgent first).
+var Kinds = []string{"needs-you", "blocked", "shipped", "review", "progress", "intent", "note"}
+
+// KindLabel is the human label for a kind.
+func KindLabel(k string) string {
+	switch k {
+	case "needs-you":
+		return "Needs you"
+	case "blocked":
+		return "Blocked"
+	case "shipped":
+		return "Shipped"
+	case "review":
+		return "In review"
+	case "progress":
+		return "In progress"
+	case "intent":
+		return "Intent changes"
+	default:
+		return "Notes"
+	}
+}
+
+func validKind(k string) bool {
+	for _, x := range Kinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
 // Item is one acknowledgeable digest entry.
 type Item struct {
 	ID      string
 	Text    string // markdown, without the metadata comment
+	Title   string // the leading **bold** title, "" if the text has none
+	Body    string // the explanation after the title (the whole text when untitled)
 	Section string // enclosing "## " heading ("" before the first one)
-	Refs    []string
+	Kind    string // one of Kinds; "note" when unset (legacy items)
+	Sub     string // submodule the item is about ("hive" for hive-wide); defaults to Section
+	Tasks   []string
+	Commits []string
+	Refs    []string  // legacy free-form references
 	Ack     time.Time // zero when not acknowledged
 	line    int
 	attrs   []attr
@@ -117,16 +163,21 @@ func Parse(content string) (*Digest, error) {
 			return nil, fmt.Errorf("digest: line %d: malformed item (want `- <text> <!-- digest-item id=<id> ... -->` on one line)", i+1)
 		}
 		it := Item{Text: strings.TrimSpace(m[1]), Section: section, line: i, attrs: parseAttrs(m[2])}
+		it.Title, it.Body = splitTitle(it.Text)
 		for _, a := range it.attrs {
 			switch a.k {
 			case "id":
 				it.ID = a.v
+			case "kind":
+				it.Kind = a.v
+			case "sub":
+				it.Sub = a.v
+			case "tasks":
+				it.Tasks = splitList(a.v)
+			case "commits":
+				it.Commits = splitList(a.v)
 			case "refs":
-				for _, r := range strings.Split(a.v, ",") {
-					if r = strings.TrimSpace(r); r != "" {
-						it.Refs = append(it.Refs, r)
-					}
-				}
+				it.Refs = splitList(a.v)
 			case "ack":
 				t, err := time.Parse(time.RFC3339, a.v)
 				if err != nil {
@@ -144,6 +195,14 @@ func Parse(content string) (*Digest, error) {
 		if it.Text == "" {
 			return nil, fmt.Errorf("digest: line %d: item %s has no text", i+1, it.ID)
 		}
+		if it.Kind == "" {
+			it.Kind = "note"
+		} else if !validKind(it.Kind) {
+			return nil, fmt.Errorf("digest: line %d: item %s kind %q is not one of %s", i+1, it.ID, it.Kind, strings.Join(Kinds, ", "))
+		}
+		if it.Sub == "" {
+			it.Sub = section
+		}
 		seen[it.ID] = true
 		d.Items = append(d.Items, it)
 	}
@@ -154,6 +213,120 @@ func Parse(content string) (*Digest, error) {
 		return nil, fmt.Errorf("digest: stamp base %q is not a commit sha", d.Base)
 	}
 	return d, nil
+}
+
+var titleRe = regexp.MustCompile(`^\*\*(.+?)\*\*\s*(?:[—–:-]\s*)?(.*)$`)
+
+// splitTitle separates a leading **title** from the explanation.
+func splitTitle(text string) (string, string) {
+	if m := titleRe.FindStringSubmatch(text); m != nil {
+		return strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
+	}
+	return "", text
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, r := range strings.Split(v, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Intro is the headline markdown before the first "## " section.
+func (d *Digest) Intro() string {
+	for _, s := range d.Sections() {
+		if s.Title == "" {
+			return s.Body
+		}
+		break
+	}
+	return ""
+}
+
+// Lint is the quality floor for a freshly written digest (the runner and
+// `beehive digest verify` enforce it; Parse alone stays lenient so an older
+// digest still renders). Every item must be classified, attributed and
+// explained, and carry the references beehived turns into links.
+func Lint(d *Digest) []error {
+	var errs []error
+	if n := len([]rune(strings.TrimSpace(d.Intro()))); n < 80 {
+		errs = append(errs, fmt.Errorf("headline: write 2-4 sentences before the first section on what the hive did and what matters (have %d chars, need >= 80)", n))
+	}
+	if d.Generated.IsZero() {
+		errs = append(errs, fmt.Errorf("stamp: generated=<RFC3339> is required"))
+	}
+	for _, it := range d.Items {
+		if it.Acked() {
+			errs = append(errs, fmt.Errorf("item %s: carries ack= — a fresh digest drops or rewrites acknowledged items", it.ID))
+		}
+		if !hasAttr(it, "kind") {
+			errs = append(errs, fmt.Errorf("item %s: kind= is required (one of %s)", it.ID, strings.Join(Kinds, ", ")))
+		}
+		if !hasAttr(it, "sub") {
+			errs = append(errs, fmt.Errorf("item %s: sub= is required (the submodule, or hive)", it.ID))
+		}
+		if it.Title == "" || len([]rune(it.Title)) > 90 {
+			errs = append(errs, fmt.Errorf("item %s: start with a **bold title** of at most 90 chars", it.ID))
+		}
+		if n := len([]rune(it.Body)); n < 60 {
+			errs = append(errs, fmt.Errorf("item %s: explain what happened, why it matters and what is next in plain language (have %d chars after the title, need >= 60)", it.ID, n))
+		}
+		switch it.Kind {
+		case "needs-you", "blocked", "review", "progress":
+			if len(it.Tasks) == 0 {
+				errs = append(errs, fmt.Errorf("item %s: kind %s needs tasks=<ids> so the page can show their live status", it.ID, it.Kind))
+			}
+		case "shipped":
+			if len(it.Tasks) == 0 && len(it.Commits) == 0 {
+				errs = append(errs, fmt.Errorf("item %s: kind shipped needs tasks= and/or commits=", it.ID))
+			}
+		}
+	}
+	return errs
+}
+
+func hasAttr(it Item, k string) bool {
+	for _, a := range it.attrs {
+		if a.k == k && a.v != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Resolver answers whether a digest reference exists.
+type Resolver struct {
+	HasSub    func(sub string) bool
+	HasTask   func(sub, id string) bool
+	HasCommit func(sha string) bool
+}
+
+// Ground checks every item's references against the hive: the submodule
+// exists, each task id is in its PLAN.md, each commit is a real commit. A digest
+// that cites things that do not exist is not accepted.
+func Ground(d *Digest, r Resolver) []error {
+	var errs []error
+	for _, it := range d.Items {
+		if it.Sub != "" && it.Sub != "hive" && r.HasSub != nil && !r.HasSub(it.Sub) {
+			errs = append(errs, fmt.Errorf("item %s: sub=%s is not a submodule", it.ID, it.Sub))
+			continue
+		}
+		for _, t := range it.Tasks {
+			if it.Sub == "hive" || r.HasTask == nil || r.HasTask(it.Sub, t) {
+				continue
+			}
+			errs = append(errs, fmt.Errorf("item %s: task %s is not in submodules/%s/PLAN.md", it.ID, t, it.Sub))
+		}
+		for _, c := range it.Commits {
+			if !shaRe.MatchString(c) || (r.HasCommit != nil && !r.HasCommit(c)) {
+				errs = append(errs, fmt.Errorf("item %s: commit %s is not a commit in the hive", it.ID, c))
+			}
+		}
+	}
+	return errs
 }
 
 // parseAttrs splits `k=v k2=v2` (values contain no spaces).
